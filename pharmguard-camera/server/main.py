@@ -20,7 +20,8 @@ WebSocket protocol (/ws/camera)
     server -> {"type": "hello", "camera_id", "detector", "max_in_flight"}       once, on connect
     client -> binary message = one JPEG frame (frames are numbered 1, 2, 3... in send order)
     server -> {"type": "detections", "frame": n, "detections": [...], "w", "h", "ms", "alarm",
-                                                          "sounding", "sound_seq"}   siren while sounding
+                                            "sounding", "sound_seq", "no_zones"}   siren while sounding;
+                                            no_zones = this camera has no shelf zone yet (draw zones first)
               {"type": "skipped", "frame": n}     a newer frame arrived before this one was processed
     Exactly one reply per frame, in frame order, so the client can count frames in flight.
     client -> {"type": "ping"}  (text)   server -> {"type": "pong", "t": ...}
@@ -192,7 +193,8 @@ def process_frame(camera_id: str, frame: np.ndarray) -> Dict[str, Any]:
     snap = bridge.alarm_snapshot(camera_id) or {}
     return {"detections": res.detections, "jpeg": jpeg, "w": res.width, "h": res.height,
             "ms": round(res.processing_ms, 1), "alarm": res.alarm,
-            "sounding": bool(snap.get("sounding")), "sound_seq": int(snap.get("sound_seq", 0))}
+            "sounding": bool(snap.get("sounding")), "sound_seq": int(snap.get("sound_seq", 0)),
+            "no_zones": bridge.zones_missing(camera_id)}
 
 
 def _placeholder_jpeg(text: str) -> bytes:
@@ -322,7 +324,8 @@ async def ws_camera(ws: WebSocket) -> None:
             if not closed.is_set():
                 await send({"type": "detections", "frame": seq, "detections": out["detections"],
                             "w": out["w"], "h": out["h"], "ms": out["ms"], "alarm": out["alarm"],
-                            "sounding": out.get("sounding", False), "sound_seq": out.get("sound_seq", 0)})
+                            "sounding": out.get("sounding", False), "sound_seq": out.get("sound_seq", 0),
+                            "no_zones": out.get("no_zones", False)})
 
     tasks: List[asyncio.Task] = []
     try:
@@ -379,7 +382,7 @@ async def api_cameras() -> JSONResponse:
             "camera_id": cam, "connected": s.connected, "fps": st.fps if s.connected else 0.0,
             "frames": s.frames, "skipped": s.skipped, "processing_ms": s.processing_ms,
             "resolution": f"{s.width}x{s.height}" if s.width else "",
-            "last_frame_age_sec": age, "slow": slow,
+            "last_frame_age_sec": age, "slow": slow, "no_zones": bridge.zones_missing(cam),
             "persons": s.persons, "flagged": s.flagged, "alarm": bridge.alarm_snapshot(cam) or {"state": s.alarm},
             "view_url": f"/view/{cam}",
         })

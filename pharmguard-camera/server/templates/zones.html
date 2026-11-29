@@ -55,7 +55,7 @@
 
   <div class="row">
     <button id="save" class="primary">Save &amp; apply</button>
-    <button id="reset">Use default zone</button>
+    <button id="reset">Clear all zones</button>
     <label class="live"><input type="checkbox" id="live" checked> Live picture</label>
     <span class="dirty" id="dirty" hidden>Unsaved changes</span>
   </div>
@@ -69,7 +69,7 @@
   const $ = (id) => document.getElementById(id);
   const img = $('snap'), cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage'), nosnap = $('nosnap');
   const nameIn = $('zname'), list = $('list'), statusEl = $('status'), dirtyEl = $('dirty');
-  let zones = [], draft = [], dirty = false, source = 'default';
+  let zones = [], draft = [], dirty = false, source = 'none';
 
   const status = (msg, kind) => { statusEl.textContent = msg; statusEl.className = kind || ''; };
   const setDirty = (d) => { dirty = d; dirtyEl.hidden = !d; };
@@ -168,7 +168,7 @@
     } catch (e) { status('Not saved: ' + e.message, 'err'); }
   };
   $('reset').onclick = async () => {
-    try { load(await call('DELETE')); status('Back to the default zone from the config file.', 'ok'); }
+    try { load(await call('DELETE')); status('All zones cleared. This camera raises no alerts until a zone is drawn and saved.', 'err'); }
     catch (e) { status('Reset failed: ' + e.message, 'err'); }
   };
   function confirmDraft() {   // corners tapped but "Add zone" forgotten: add it rather than lose it

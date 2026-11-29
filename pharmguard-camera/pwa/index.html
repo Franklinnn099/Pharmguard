@@ -24,6 +24,8 @@
   /* Shown while frames are portrait; never blocks taps or streaming. */
   #rotate{position:fixed;top:calc(96px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);padding:8px 14px;border-radius:8px;display:none;
           background:rgba(234,179,8,.92);color:#1c1300;font-weight:700;font-size:15px;pointer-events:none;white-space:nowrap}
+  #nozones{position:fixed;top:calc(140px + env(safe-area-inset-top));left:16px;right:16px;padding:10px 14px;border-radius:8px;display:none;
+           background:rgba(234,179,8,.95);color:#1c1300;font-weight:700;font-size:15px;text-align:center;pointer-events:none}
   #fps{position:fixed;top:calc(48px + env(safe-area-inset-top));right:10px;padding:6px 10px;border-radius:8px;display:none;
        background:rgba(11,15,23,.8);color:#e2e8f0;font:700 16px system-ui,sans-serif;pointer-events:none;text-align:right}
   #fps.slow{background:rgba(234,179,8,.95);color:#1c1300;max-width:60vw}
@@ -33,6 +35,7 @@
 </head><body>
 <div id="stage"><video id="v" playsinline muted autoplay></video><canvas id="ov"></canvas></div>
 <div id="flag">For staff review</div>
+<div id="nozones" role="alert">⚠ No shelf zone: tap <b>Zones</b> and draw one first. No alerts until then.</div>
 <div id="rotate" role="status">↻ Rotate to landscape for a wider view</div>
 <div id="fps" role="status"></div>
 <div id="err"></div>

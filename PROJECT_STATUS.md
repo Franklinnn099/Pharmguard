@@ -4,7 +4,7 @@
 **Milestone**: December 1, 2026 live demonstration
 **Demo setup (decided 2026-11-27)**: **iPhone (rear camera, landscape) + laptop camera server on the same Wi-Fi/hotspot**,
 facing a **mock shelf**. Colab is GPU evidence only (TECHNICAL_DECISIONS §22). Run guide: **`docs/RUN_GUIDE.md`**.
-**Test suite**: 184 passed (`python -m pytest tests/ -v`, dev laptop, CPU, Python 3.13, 2026-11-27)
+**Test suite**: 187 passed (`python -m pytest tests/ -v`, dev laptop, CPU, Python 3.13, 2026-11-29)
 
 > Every item below is marked by how it was verified. "Unverified" means it was not executed.
 > The previous version of this file contained claims that the audit found false. See `docs/AUDIT_2026-11-19.md`.
@@ -45,6 +45,7 @@ facing a **mock shelf**. Colab is GPU evidence only (TECHNICAL_DECISIONS §22). 
 | Rear camera by default, never mirrored (PWA, dashboard fast stream, Gradio fallback webcam); laptop fallback to its webcam; PWA Flip is session-only | Headless Chrome with fake cameras (`pharmguard-camera/tools/pwa_rear_camera_check.js`): `exact`→`ideal` fallback, left/right colour test on uploaded frames, reload and Stop/Start return to rear; config test for the Gradio webcam. **Not yet checked on the iPhone** |
 | Camera-server access key (`PG_ACCESS_KEY`): 401 / WS 4001 without it on every route; QR link carries it; PWA stores it; dashboard tab passes it | `tests/test_phone_cameras.py` (denied/allowed/laptop-mode); Chrome: pairing, reload, monitor via cookie, stranger refused; dashboard tab sends it on `/api`, `/view`, reset (`tools/dashboard_phone_tab_key_check.js`) |
 | Laptop defaults: object scan off, 1 frame in flight | Test + measured (§2b) |
+| Phone path uses the webcam demo's config (`configs/demo_shelf.yaml`), repo `data/` + `logs/`, only its own zones ("draw zones first" warning otherwise); bag detector cadence time-based (`objects.interval_sec` 0.3 s) | `test_phone_config_matches_webcam_demo_config`, `test_no_zones_warning_on_phone_feed`, `test_bag_detector_cadence_is_time_based_not_frame_based` (TECHNICAL_DECISIONS §23). **Not yet on the iPhone** |
 | Phone fps badge; "too slow for reliable detection" (< 5 fps or stalled) on phone, `/monitor`, dashboard tab; "Rotate to landscape" hint for portrait frames | Tests + Chrome with a throttled fake phone (~2 fps) and portrait/landscape fake cameras (`tools/pwa_slow_fps_check.js`, `tools/pwa_rotate_hint_check.js`) |
 | Colab notebook Option 2 (camera server on T4 + Cloudflare tunnel) and Option 1 fixes (branch clone, CUDA-safe install) | `tests/test_colab_notebook.py` (static: compile, order, safety rules) + local simulation of the cells; **owner ran it on a T4**: tunnel cell worked first time, numbers in §2c |
 

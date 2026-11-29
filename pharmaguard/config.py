@@ -118,8 +118,10 @@ class ObjectDetectorConfig(BaseModel):
     target_classes: List[int] = Field(default_factory=lambda: [24, 26, 28],
         description="COCO: 24 backpack, 26 handbag, 28 suitcase.")
     confidence_threshold: float = Field(default=0.30, ge=0.05, le=1.0)
-    frame_stride: int = Field(default=3, ge=1,
-        description="Run every Nth frame; bags move slowly, results are reused in between.")
+    interval_sec: float = Field(default=0.3, ge=0.0,
+        description="Run at most once per this many seconds of frame time; bags move slowly, results are reused "
+                    "in between. Time-based so a phone and the webcam (different fps) refresh bags equally often. "
+                    "0.3 s = the old every-3rd-frame at the measured ~9-10 fps on the laptop CPU.")
     on_demand: bool = Field(default=True,
         description="Only run while a hand is at / has just left a shelf (when bag positions can affect the "
                     "score). Saves ~100 ms every Nth frame on CPU. False = run continuously (also reports "

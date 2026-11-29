@@ -37,7 +37,7 @@
   const shown = (d) => d.kind !== 'item' || (objMode === 'all') || (objMode === 'key' && d.key);
   let dets = [], fpsTimes = [], lastMs = 0, detector = '', wakeLock = null, retry = 0;
   const grab = document.createElement('canvas');
-  const rotateHint = $('rotate'), fpsBadge = $('fps');
+  const rotateHint = $('rotate'), fpsBadge = $('fps'), noZones = $('nozones');
   let slowFps = 5, replies = 0;   // threshold comes from the server's hello (SLOW_FPS)
 
   const setStatus = (html) => { statusEl.innerHTML = html; };
@@ -144,6 +144,7 @@
     if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
     try { if (wakeLock) wakeLock.release(); } catch { /* already released */ }
     wakeLock = null; dets = []; inFlight = 0; flag.style.display = 'none'; rotateHint.style.display = 'none';
+    noZones.style.display = 'none';
     fpsBadge.style.display = 'none';
     onAlarm('IDLE', false, 0);
     btn.textContent = 'Start'; btn.classList.remove('stop'); camInput.disabled = false;
@@ -175,6 +176,7 @@
           onAlarm(m.alarm || 'IDLE', !!m.sounding, m.sound_seq || 0);
           flag.textContent = m.alarm === 'ACTIVE' ? 'ALARM · for staff review' : 'For staff review';
           flag.style.display = m.alarm === 'ACTIVE' || dets.some((d) => d.alert) ? 'block' : 'none';
+          noZones.style.display = m.no_zones ? 'block' : 'none';
         }
         pump();
       }

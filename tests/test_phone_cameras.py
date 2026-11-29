@@ -215,7 +215,7 @@ def test_real_pipeline_per_camera_state_and_return_format(monkeypatch, tmp_path)
     bridge.set_zones("cam_c", [{"name": "Saved_First", "polygon_normalized": box}])
     assert [z.name for z in bridge.pipeline_for("cam_c").config.zones] == ["Saved_First"]
     bridge.reset_zones("cam_a")
-    assert [z.name for z in pa.config.zones] != ["Phone_Shelf"]
+    assert pa.config.zones == [] and bridge.zones_missing("cam_a")    # never falls back to the webcam's zone
     bridge.close()
 
 
@@ -316,14 +316,14 @@ def test_zone_editor_endpoints_save_per_camera(monkeypatch, tmp_path):
     page = client.get("/zones/cam1")
     assert page.status_code == 200 and "/api/cameras/" in page.text and ">cam1<" in page.text
 
-    assert client.get("/api/cameras/cam1/zones").json()["source"] == "default"
+    assert client.get("/api/cameras/cam1/zones").json() == {"camera_id": "cam1", "zones": [], "source": "none"}
     box = [[0.2, 0.2], [0.8, 0.2], [0.8, 0.7], [0.2, 0.7]]
     r = client.put("/api/cameras/cam1/zones", json={"zones": [{"name": "Front", "polygon_normalized": box}]})
     assert r.status_code == 200 and r.json()["source"] == "camera"
     assert (tmp_path / "cam1.json").exists()
     got = client.get("/api/cameras/cam1/zones").json()
     assert got["zones"][0]["name"] == "Front" and got["zones"][0]["polygon_normalized"] == box
-    assert client.get("/api/cameras/cam2/zones").json()["source"] == "default"   # other cameras unaffected
+    assert client.get("/api/cameras/cam2/zones").json()["source"] == "none"   # other cameras unaffected
 
     r = client.put("/api/cameras/cam1/zones", json={"zones": [{"name": "x", "polygon_normalized": box[:2]}]})
     assert r.status_code == 400 and "corners" in r.json()["error"]
@@ -331,7 +331,7 @@ def test_zone_editor_endpoints_save_per_camera(monkeypatch, tmp_path):
     assert client.get("/api/cameras/cam1/zones").json()["zones"][0]["name"] == "Front"   # bad input changed nothing
 
     r = client.delete("/api/cameras/cam1/zones")
-    assert r.status_code == 200 and r.json()["source"] == "default" and not (tmp_path / "cam1.json").exists()
+    assert r.json()["zones"] == [] and r.json()["source"] == "none" and not (tmp_path / "cam1.json").exists()
     # path tricks are sanitized into a plain camera name inside the zones folder
     client.put("/api/cameras/..%2F..%2Fevil/zones", json={"zones": []})
     assert all(p.parent == tmp_path for p in tmp_path.rglob("*.json"))
@@ -501,3 +501,59 @@ def test_monitor_and_dashboard_render_the_slow_warning():
     monitor = open(os.path.join(SERVER_DIR, "templates", "monitor.html"), encoding="utf-8").read()
     for page in (monitor, PHONE_CAMERAS_HEAD):
         assert "c.slow" in page and "too slow for reliable detection" in page
+
+
+def test_phone_config_matches_webcam_demo_config(monkeypatch, tmp_path):
+    """Parity: a phone pipeline uses the webcam demo's config file, the repo-root data/ and logs/ the dashboard's
+    Event review reads, and only zones drawn for that phone (never the webcam's zone)."""
+    monkeypatch.syspath_prepend(SERVER_DIR)
+    sys.modules.pop("pg_bridge", None)
+    import pg_bridge
+    from pharmaguard.config import PharmaGuardConfig
+    monkeypatch.setattr(pg_bridge, "ZONES_DIR", tmp_path)
+    monkeypatch.delenv("PHARMAGUARD_DATA_DIR")
+    monkeypatch.setenv("PHARMAGUARD_ALERT_LOG", "logs/pharmaguard_alerts.jsonl")
+    bridge = pg_bridge.PharmaGuardBridge("none")
+    assert bridge._config_path == os.path.join(REPO, "configs", "demo_shelf.yaml")
+    cfg = bridge._make_config("phone1")
+    webcam = PharmaGuardConfig.load_from_yaml(os.path.join(REPO, "configs", "demo_shelf.yaml"))
+    for part in ("detector", "tracker", "objects", "behavior", "alert", "alarm"):
+        mine, theirs = getattr(cfg, part).model_dump(), getattr(webcam, part).model_dump()
+        mine.pop("model_name", None), theirs.pop("model_name", None)        # only resolved to the repo root
+        mine.pop("alert_log_file", None), theirs.pop("alert_log_file", None)
+        assert mine == theirs, part
+    assert os.path.basename(cfg.detector.model_name) == os.path.basename(webcam.detector.model_name)
+    assert cfg.recording.data_dir == os.path.join(REPO, "data")
+    assert cfg.alert.alert_log_file == os.path.join(REPO, "logs", "pharmaguard_alerts.jsonl")
+    assert cfg.recording.camera_id == "phone1"
+    assert cfg.zones == [] and webcam.zones                                  # no silent webcam zone
+    (tmp_path / "phone1.json").write_text('{"zones": [{"name": "P", "polygon_normalized": '
+                                          '[[0.1, 0.1], [0.9, 0.1], [0.9, 0.9]]}]}', encoding="utf-8")
+    assert [z.name for z in bridge._make_config("phone1").zones] == ["P"]
+
+
+def test_no_zones_warning_on_phone_feed(monkeypatch, tmp_path):
+    """A phone without zones streams normally but every reply and the /view frame say 'draw zones first'."""
+    from test_live_streaming_integration import ScriptedPoseDetector
+    from behavior_scenarios import Actor
+    from pharmaguard.config import PharmaGuardConfig
+    from pharmaguard.pipeline import PharmaGuardPipeline
+    srv = _load_server(monkeypatch, "none")
+    monkeypatch.setattr(sys.modules["pg_bridge"], "ZONES_DIR", tmp_path)
+    cfg = PharmaGuardConfig(zones=[])
+    cfg.objects.enabled = False
+    p = PharmaGuardPipeline(cfg, detector=ScriptedPoseDetector(Actor(1, 320, [(0.5, "rest", None)]).frames(), cfg))
+    srv.bridge.mode, srv.bridge._pipelines["nz"] = "pharmaguard", p
+    client = TestClient(srv.app)
+    with client.websocket_connect("/ws/camera?cam=nz") as ws:
+        ws.receive_json()
+        ws.send_bytes(_jpeg(np.zeros((480, 640, 3), np.uint8)))
+        assert ws.receive_json()["no_zones"] is True
+        cams = {c["camera_id"]: c for c in client.get("/api/cameras").json()["cameras"]}
+        assert cams["nz"]["no_zones"] is True
+        view = cv2.imdecode(np.frombuffer(srv.camera("nz").jpeg, np.uint8), cv2.IMREAD_COLOR)
+        assert view[-17, 5, 0] < 60 and view[-17, 5, 2] > 180    # yellow warning strip burned in (BGR)
+        box = [[0.2, 0.2], [0.8, 0.2], [0.8, 0.7], [0.2, 0.7]]
+        client.put("/api/cameras/nz/zones", json={"zones": [{"name": "Front", "polygon_normalized": box}]})
+        ws.send_bytes(_jpeg(np.zeros((480, 640, 3), np.uint8)))
+        assert ws.receive_json()["no_zones"] is False

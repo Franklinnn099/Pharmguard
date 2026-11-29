@@ -714,3 +714,23 @@ estimate, not a measured threshold; to be checked in the staged runs).
 - **Free Colab** can disconnect idle sessions or stop web UIs; it is not relied on for the demo.
 - **Laptop CPU ceiling ~9-10 fps** with the scan off (one phone); a second phone splits it.
 - **False-alert / miss rates on staged footage are still unmeasured** (P3-1).
+
+## 23. Phone Path = Webcam Path (2026-11-29, owner: "I want the iPhone camera to behave EXACTLY the same")
+
+Parity audit of the laptop camera server against the webcam dashboard. Both already ran the same `PharmaGuardPipeline`
+(same detector, tracker, behaviour engine, AlertManager, AlarmController, EventStore, EvidenceRecorder, annotator); the
+differences were in what each was *given*. Fixed without touching detection, behaviour or alert logic:
+
+- **Same config file.** The camera server now loads `configs/demo_shelf.yaml` when `PG_CONFIG` is unset (it ran on code
+  defaults before; values happened to match, but tuning in the YAML would not have reached the phone).
+- **Same data and logs.** Relative `recording.data_dir` and `alert.alert_log_file` resolve against the repo root, so phone
+  events and clips go to `data/` (the DB the Event review tab reads) and alerts to `logs/`, with `camera_id` = the phone
+  name. Before, they landed in `pharmguard-camera/server/data|logs` and never reached Event review. Two processes now
+  write one SQLite file; writes are single autocommit rows and SQLite's file lock + 5 s busy timeout serialises them.
+- **No silent webcam zone.** A phone only uses zones drawn for it (`zones/<cam>.json`). The config file's zone was drawn
+  on the webcam view, so a phone without its own zone now has **none**: the PWA, the `/view` frame (yellow strip),
+  `/api/cameras` (`no_zones`) and every WS reply say "draw zones first". "Clear all zones" replaces "Use default zone".
+- **Bag detector cadence in seconds.** `objects.frame_stride` (every 3rd frame) became `objects.interval_sec` = 0.3 s of
+  frame time: the same as before at the measured ~9-10 fps, but no longer dependent on the camera's frame rate.
+  Remaining frame counts are not durations: `tracker.min_confirm_hits` = 2 detections, trail length (display) and
+  telemetry window (stats).

@@ -62,6 +62,7 @@ class CameraStats:
 
 # One JSON file per camera: zones/<camera_id>.json. PG_ZONES_DIR moves them (e.g. to Google Drive on Colab).
 ZONES_DIR = Path(os.environ.get("PG_ZONES_DIR") or Path(__file__).resolve().parent / "zones")
+NO_ZONES_TEXT = "NO SHELF ZONE - draw zones first (no alerts until then)"
 MAX_ZONES = 8
 MAX_POINTS = 24
 MIN_AREA = 0.002            # fraction of the image; same floor as the dashboard's zone editor
@@ -122,6 +123,16 @@ def load_saved_zones(camera_id: str) -> Optional[List[Dict[str, Any]]]:
     return zones
 
 
+# Same file the webcam dashboard is started with (python main.py --local --config configs/demo_shelf.yaml).
+DEFAULT_CONFIG = REPO_ROOT / "configs" / "demo_shelf.yaml"
+
+
+def _repo_path(path: str) -> str:
+    """Relative paths resolve against the repo root, as for the dashboard (run from the repo root), so phone
+    events, clips and the alert log land in the same data/ and logs/ the Event review tab reads."""
+    return path if os.path.isabs(path) else str(REPO_ROOT / path)
+
+
 def _resolve_model(name: str) -> str:
     """Prefer weights already in the repo root, so the server never re-downloads them into server/."""
     p = Path(name)
@@ -137,6 +148,8 @@ class PharmaGuardBridge:
         self.mode = mode
         self._pipelines: Dict[str, Any] = {}
         self._create_lock = threading.Lock()
+        if config_path is None and DEFAULT_CONFIG.exists():
+            config_path = str(DEFAULT_CONFIG)
         self._config_path = config_path
         self._shared_detector = None
         self._shared_objects = None
@@ -158,10 +171,13 @@ class PharmaGuardBridge:
         cfg.detector.model_name = _resolve_model(cfg.detector.model_name)
         cfg.objects.model_name = _resolve_model(cfg.objects.model_name)
         cfg.recording.camera_id = camera_id      # every stored event says which phone saw it
-        saved = load_saved_zones(camera_id)      # zones drawn for this camera override the config file's
-        if saved is not None:
-            from pharmaguard.config import ShelfZone
-            cfg.zones = [ShelfZone(**z) for z in saved]
+        cfg.recording.data_dir = _repo_path(cfg.recording.data_dir)
+        if cfg.alert.alert_log_file:
+            cfg.alert.alert_log_file = _repo_path(cfg.alert.alert_log_file)
+        # Only zones drawn for THIS camera. The config file's zones were drawn on the webcam view; using them for a
+        # phone would watch the wrong part of its picture, so a phone without zones gets none and a warning.
+        from pharmaguard.config import ShelfZone
+        cfg.zones = [ShelfZone(**z) for z in (load_saved_zones(camera_id) or [])]
         if os.environ.get("PG_NO_RECORDING") == "1":
             cfg.recording.enabled = False
         # "Every object" scan (YOLOE prompt-free), display only. OFF by default: on the laptop CPU it halved
@@ -263,7 +279,13 @@ class PharmaGuardBridge:
             dets.append({"x1": b[0], "y1": b[1], "x2": b[2], "y2": b[3], "label": str(it["label"]),
                          "name": str(it.get("name", it["label"])), "conf": float(it["conf"]),
                          "alert": False, "level": "NORMAL", "kind": "item", "key": bool(it.get("key", False))})
-        return FrameResult(dets, out.annotated_frame_rgb, w, h, (time.perf_counter() - t0) * 1000.0,
+        img = out.annotated_frame_rgb
+        if not p.config.zones:
+            img = img.copy()
+            import cv2
+            cv2.rectangle(img, (0, h - 34), (w, h), (234, 179, 8), -1)
+            cv2.putText(img, NO_ZONES_TEXT, (10, h - 11), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (28, 19, 0), 2)
+        return FrameResult(dets, img, w, h, (time.perf_counter() - t0) * 1000.0,
                            alarm=str(overlay.get("alarm", "IDLE")))
 
     def alarm_snapshot(self, camera_id: str) -> Optional[Dict[str, Any]]:
@@ -278,23 +300,20 @@ class PharmaGuardBridge:
 
     # ------------------------------------------------------------------ zones (per camera)
     def get_zones(self, camera_id: str) -> Dict[str, Any]:
-        """Zones in effect for a camera: its saved zones, else the config file's (shared default)."""
+        """Zones in effect for a camera: the ones drawn for it, else none ("draw zones first")."""
         p = self._pipelines.get(camera_id)
         if p is not None:
             zones = [z.model_dump() for z in p.config.zones]
         else:
-            saved = load_saved_zones(camera_id)
-            zones = saved if saved is not None else self._default_zones()
-        return {"camera_id": camera_id, "zones": zones,
-                "source": "camera" if _zones_file(camera_id).exists() else "default"}
+            zones = load_saved_zones(camera_id) or []
+        return {"camera_id": camera_id, "zones": zones, "source": "camera" if zones else "none"}
 
-    def _default_zones(self) -> List[Dict[str, Any]]:
-        try:
-            from pharmaguard.config import PharmaGuardConfig
-            cfg = PharmaGuardConfig.load_from_yaml(self._config_path) if self._config_path else PharmaGuardConfig()
-            return [z.model_dump() for z in cfg.zones]
-        except ImportError:      # "none" mode without pydantic/pharmaguard deps
-            return []
+    def zones_missing(self, camera_id: str) -> bool:
+        """True while this camera has no shelf zone: nothing it sees can raise a review or alarm."""
+        if self.mode != "pharmaguard":
+            return False
+        p = self._pipelines.get(camera_id)
+        return not (p.config.zones if p is not None else load_saved_zones(camera_id))
 
     def set_zones(self, camera_id: str, zones: List[Dict[str, Any]]) -> None:
         """Save a camera's zones (validated) and apply them to its running pipeline on the next frame."""
@@ -310,14 +329,13 @@ class PharmaGuardBridge:
         logger.info("Zones for camera '%s' set to %s", camera_id, [z["name"] for z in zones])
 
     def reset_zones(self, camera_id: str) -> None:
-        """Forget a camera's own zones and go back to the config file's."""
+        """Forget a camera's zones. It then has none and shows "draw zones first"."""
         f = _zones_file(camera_id)
         if f.exists():
             f.unlink()
         p = self._pipelines.get(camera_id)
         if p is not None:
-            from pharmaguard.config import ShelfZone
-            p.set_zones([ShelfZone(**z) for z in self._default_zones()])
+            p.set_zones([])
 
     def raw_frame(self, camera_id: str) -> Optional[np.ndarray]:
         """Last un-annotated RGB frame (what the zone editor draws on), or None."""

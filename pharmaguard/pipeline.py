@@ -190,7 +190,7 @@ class PharmaGuardPipeline:
         t_track_end = time.perf_counter()
         track_ms = (t_track_end - t_track_start) * 1000.0
 
-        # 2b. Carried containers (bags), every Nth frame; boxes reused in between. On demand (default), only
+        # 2b. Carried containers (bags), at most every objects.interval_sec; boxes reused in between. On demand (default), only
         #     while a hand is at / just left a shelf - the only time bag positions can affect the score.
         objects_ms = 0.0
         if self.object_detector is not None:
@@ -198,15 +198,16 @@ class PharmaGuardPipeline:
             if not wanted:
                 self.bag_boxes = []
                 self.bag_confs = []
-                self._bag_frames = 0
+                self._bag_ts = None
             else:
-                if getattr(self, "_bag_frames", 0) % self.config.objects.frame_stride == 0:
+                last = getattr(self, "_bag_ts", None)
+                if last is None or ts - last >= self.config.objects.interval_sec - 1e-6 or ts < last:
                     t_obj = time.perf_counter()
                     bag_result = self.object_detector.detect(frame_bgr)
                     self.bag_boxes = list(bag_result.xyxy)
                     self.bag_confs = [float(c) for c in bag_result.confidence]
                     objects_ms = (time.perf_counter() - t_obj) * 1000.0
-                self._bag_frames = getattr(self, "_bag_frames", 0) + 1
+                    self._bag_ts = ts
 
         # 2c. Object scan for the operator display: hand the newest full-resolution frame to the background
         #     scanner and draw whatever it found most recently. Not used by behaviour or alerts.
