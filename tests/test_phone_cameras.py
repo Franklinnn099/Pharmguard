@@ -251,6 +251,10 @@ def test_phone_ws_reports_sounding_alarm_once_and_phone_can_acknowledge(monkeypa
             replies.append(ws.receive_json())
         assert {r["sound_seq"] for r in replies if r["sounding"]} == {1}   # sounded, exactly one incident
         assert replies[-1]["alarm"] == "ACTIVE"
+        # Laptop dashboard tab: the same banner text as the webcam alarm strip, without its #pg-alarm id.
+        alarm = {c["camera_id"]: c for c in client.get("/api/cameras").json()["cameras"]}["alarm_cam"]["alarm"]
+        assert alarm["sounding"] and "ALARM - suspicious interaction sequence" in alarm["banner_html"]
+        assert "id=" not in alarm["banner_html"] and alarm["volume"] == p.config.alarm.volume
         assert client.post("/api/cameras/alarm_cam/ack", json={"operator": "phone alarm_cam"}).json()["ok"]
         ws.send_bytes(blank)
         after = ws.receive_json()
@@ -263,6 +267,9 @@ def test_dashboard_has_phone_cameras_tab():
     from pharmaguard.ui_phones import PHONE_CAMERAS_HEAD, phone_cameras_html
     assert PHONE_CAMERAS_HEAD in DASHBOARD_HEAD
     assert "/api/cameras" in PHONE_CAMERAS_HEAD and "/view/" in PHONE_CAMERAS_HEAD
+    for part in ("banner_html", 'data-act="ack"', 'data-act="reset"', "setInterval(poll, 500)", "no_zones",
+                 "sirenStart(vol)"):
+        assert part in PHONE_CAMERAS_HEAD, part
     html = phone_cameras_html("http://192.168.1.5:8000/")
     assert 'data-server="http://192.168.1.5:8000"' in html
     assert "data-server" not in phone_cameras_html(None)

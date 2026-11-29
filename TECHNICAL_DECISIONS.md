@@ -734,3 +734,10 @@ differences were in what each was *given*. Fixed without touching detection, beh
   frame time: the same as before at the measured ~9-10 fps, but no longer dependent on the camera's frame rate.
   Remaining frame counts are not durations: `tracker.min_confirm_hits` = 2 detections, trail length (display) and
   telemetry window (stats).
+- **Laptop monitoring = the dashboard's Phone cameras tab** (chosen over making the phone a Live monitor source: the tab
+  already showed the annotated `/view` feed, siren and ack/reset; a Live-monitor source would have needed the phone
+  stream routed into the dashboard process). Each tile now shows the camera's REVIEW/ALARM banner rendered by the **same
+  `format_alarm_html`** as the webcam strip (moved from `ui.py` to `alarm.py` so the camera server can use it without
+  Gradio; `elem_id=""` so it never shadows the strip's `#pg-alarm`), the same two buttons (Acknowledge alarm / Reset
+  alarms), the siren at `alarm.volume`, polled every 0.5 s (= `alarm.poll_interval_sec`, was 1 s). Event review gained a
+  **Camera** column; phone events carry the phone name.

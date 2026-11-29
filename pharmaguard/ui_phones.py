@@ -5,9 +5,12 @@ Phones stream to the separate phone-camera server (``pharmguard-camera/server``,
 one PharmaGuard pipeline per phone. This tab shows those feeds inside the dashboard:
 
 * each camera is an ``<img src="{server}/view/{camera_id}">`` (annotated MJPEG from that camera's pipeline);
-* status comes from ``{server}/api/cameras`` once a second (connected, FPS, persons, flagged, alarm state);
+* status comes from ``{server}/api/cameras`` every 0.5 s (= ``alarm.poll_interval_sec``): connected, FPS, persons,
+  flagged, "no zones", and the camera's REVIEW/ALARM banner rendered by the same ``format_alarm_html`` as the
+  webcam alarm strip;
 * Acknowledge / Reset buttons POST to ``{server}/api/cameras/{id}/ack|reset``;
-* a siren plays while any phone camera's alarm is sounding (same once-per-incident rule as the main alarm).
+* a siren (same tone, ``alarm.volume``) plays while any phone camera's alarm is sounding, once per incident.
+Phone REVIEW/ALERT events and clips are stored in the same ``data/`` DB, so they show in Event review (Camera column).
 
 Everything runs in the browser (Gradio's ``gr.HTML`` does not execute scripts, so the logic is in
 ``PHONE_CAMERAS_HEAD``, added to the page head). The camera server must allow the dashboard's origin
@@ -34,9 +37,9 @@ PHONE_CAMERAS_HEAD = """
     try { if (osc) osc.stop(); } catch (e) {} osc = null;
     if (gain) gain.disconnect(); gain = null;
   };
-  const sirenStart = () => {
+  const sirenStart = (vol) => {
     unlock(); if (!actx || osc) return;
-    gain = actx.createGain(); gain.gain.value = 0.25; gain.connect(actx.destination);
+    gain = actx.createGain(); gain.gain.value = vol; gain.connect(actx.destination);
     osc = actx.createOscillator(); osc.type = 'square'; osc.connect(gain); osc.start();
     let hi = true; osc.frequency.value = 960;
     flip = setInterval(() => { hi = !hi; if (osc) osc.frequency.setValueAtTime(hi ? 960 : 640, actx.currentTime); }, 400);
@@ -69,39 +72,46 @@ PHONE_CAMERAS_HEAD = """
     info.innerHTML = 'Server <code>' + esc(server) + '</code> · detector: ' + esc(j.detector) + ' (' + esc(j.model) +
       ') · ' + j.cameras.length + ' camera(s) · pair a phone at <a target="_blank" href="' + esc(j.server) + '/pair">' +
       esc(j.server) + '/pair</a>';
-    let sounding = false, key = '';
+    let sounding = false, key = '', vol = 0.25;
     const seen = new Set();
     for (const c of j.cameras) {
       seen.add(c.camera_id);
       let t = tiles[c.camera_id];
       if (!t || !t.isConnected) {
         t = document.createElement('div'); t.className = 'pg-phone-tile';
-        t.innerHTML = '<img alt="Camera ' + esc(c.camera_id) + '" src="' + server + '/view/' + encodeURIComponent(c.camera_id) + keyOf(root) + '">' +
-          '<div class="pg-phone-slow" hidden></div><div class="pg-phone-meta"></div>';
+        const id = esc(c.camera_id);
+        t.innerHTML = '<div class="pg-phone-banner"></div>' +
+          '<img alt="Camera ' + id + '" src="' + server + '/view/' + encodeURIComponent(c.camera_id) + keyOf(root) + '">' +
+          '<div class="pg-phone-slow" hidden></div><div class="pg-phone-nozones" hidden>⚠ No shelf zone for ' + id +
+          ': open <b>Zones</b> and draw one first. No alerts until then.</div>' +
+          '<div class="pg-phone-ctl"><button class="ack" data-act="ack">Acknowledge alarm (silence)</button>' +
+          '<button data-act="reset">Reset alarms (resolved)</button></div><div class="pg-phone-meta"></div>';
+        t.querySelectorAll('button[data-act]').forEach(b => { b.onclick = () => pgPhoneAction(c.camera_id, b.dataset.act); });
         grid.appendChild(t); tiles[c.camera_id] = t;
       }
       const a = c.alarm || {}, st = a.state || 'IDLE';
-      if (a.sounding) { sounding = true; key += c.camera_id + ':' + a.sound_seq + ';'; }
+      if (a.sounding) { sounding = true; vol = a.volume ?? 0.25; key += c.camera_id + ':' + a.sound_seq + ';'; }
       t.classList.toggle('hot', c.flagged > 0 || st === 'ACTIVE');
+      // Same banner as the webcam alarm strip (rendered and escaped by the camera server with format_alarm_html).
+      const banner = t.querySelector('.pg-phone-banner'), html = a.banner_html || '';
+      if (banner.dataset.html !== html) { banner.innerHTML = html; banner.dataset.html = html; }
+      t.querySelector('.pg-phone-nozones').hidden = !c.no_zones;
       const slow = t.querySelector('.pg-phone-slow'); slow.hidden = !c.slow;
       slow.textContent = '⚠ ' + c.fps + ' fps: too slow for reliable detection (need 5+). Check Wi-Fi / move closer to the router.';
-      const btns = (st === 'ACTIVE' || st === 'ACKNOWLEDGED')
-        ? ' <button onclick="pgPhoneAction(\\'' + esc(c.camera_id) + '\\',\\'' + (st === 'ACTIVE' ? 'ack' : 'reset') + '\\')">' +
-          (st === 'ACTIVE' ? 'Acknowledge' : 'Reset') + '</button>' : '';
       t.querySelector('.pg-phone-meta').innerHTML =
         '<span><b style="color:' + (c.connected ? '#22c55e' : '#64748b') + '">●</b> <b>' + esc(c.camera_id) + '</b> ' +
         (c.connected ? 'live' : 'offline') + '</span><span>' + c.fps + ' fps · ' + c.persons + ' person(s)' +
         (c.flagged ? ' · <span class="pg-badge rv">' + c.flagged + ' for staff review</span>' : '') +
         (st !== 'IDLE' ? ' · <span class="pg-badge ' + (st === 'ACTIVE' ? 'al' : 'rv') + '">' + esc(st) + '</span>' : '') +
-        btns + ' · <a target="_blank" href="' + server + '/zones/' + encodeURIComponent(c.camera_id) + '">Zones</a></span>';
+        ' · <a target="_blank" href="' + server + '/zones/' + encodeURIComponent(c.camera_id) + '">Zones</a></span>';
     }
     for (const k of Object.keys(tiles)) if (!seen.has(k)) { tiles[k].remove(); delete tiles[k]; }
     root.querySelector('.pg-phone-empty').style.display = j.cameras.length ? 'none' : 'block';
-    if (sounding && key !== lastKey) { sirenStop(); sirenStart(); }
+    if (sounding && key !== lastKey) { sirenStop(); sirenStart(vol); }
     if (!sounding) sirenStop();
     lastKey = sounding ? key : '';
   }
-  setInterval(poll, 1000);
+  setInterval(poll, 500);   // = alarm.poll_interval_sec of the webcam alarm strip
 })();
 </script>
 <style>
@@ -109,6 +119,11 @@ PHONE_CAMERAS_HEAD = """
 #pg-phones .pg-phone-tile{background:#111827;border:1px solid #334155;border-radius:8px;overflow:hidden}
 #pg-phones .pg-phone-tile.hot{border-color:#ef4444;box-shadow:0 0 0 2px #ef4444}
 #pg-phones img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#000}
+#pg-phones .pg-phone-banner{padding:0 6px}
+#pg-phones .pg-phone-nozones{background:#eab308;color:#1c1300;font-weight:700;padding:6px 10px;font-size:13px}
+#pg-phones .pg-phone-ctl{display:flex;gap:6px;padding:8px 10px 0}
+#pg-phones .pg-phone-ctl button{margin:0;padding:4px 10px;background:#334155;color:#e2e8f0}
+#pg-phones .pg-phone-ctl button.ack{background:#dc2626;color:#fff}
 #pg-phones .pg-phone-slow{background:#eab308;color:#1c1300;font-weight:700;padding:6px 10px;font-size:13px}
 #pg-phones .pg-phone-meta{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:8px 10px;font-size:13px;color:#e2e8f0}
 #pg-phones .pg-phone-info{font-size:13px;color:#94a3b8}

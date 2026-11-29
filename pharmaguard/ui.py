@@ -18,7 +18,7 @@ import numpy as np
 from pharmaguard.pipeline import PharmaGuardPipeline, PipelineOutput
 from pharmaguard.config import PharmaGuardConfig
 from pharmaguard.telemetry import TelemetrySnapshot
-from pharmaguard.alarm import AlarmSnapshot
+from pharmaguard.alarm import AlarmSnapshot, format_alarm_html  # noqa: F401 (re-exported)
 from pharmaguard.ui_review import build_review_tab
 from pharmaguard.ui_zones import build_zones_tab
 from pharmaguard.fast_stream import FAST_STREAM_HEAD, FAST_STREAM_HTML
@@ -245,55 +245,6 @@ def format_telemetry(tele: TelemetrySnapshot, last: Optional[PipelineOutput], de
             f"{network} | {in_res}->{res}"
         ) if live else "-",
     }
-
-
-def format_alarm_html(snap: AlarmSnapshot, volume: float = 0.25) -> str:
-    """Alarm banner. The data-* attributes drive the browser siren (ALARM_HEAD)."""
-    attrs = (f"id='pg-alarm' data-sounding='{1 if snap.sounding else 0}' data-seq='{snap.sound_seq}' "
-             f"data-kind='{escape(snap.kind)}' data-state='{escape(snap.state)}' data-volume='{volume:.2f}'")
-
-    def box(bg: str, border: str, inner: str) -> str:
-        return (f"<div {attrs} style='background:{bg};border:2px solid {border};border-radius:8px;"
-                f"padding:10px 14px;margin:4px 0;'>{inner}</div>")
-
-    def alert_lines(alerts: list) -> str:
-        rows = []
-        for a in alerts[-3:]:
-            reasons = "".join(f"<li>{escape(r)}</li>" for r in a.reasons[:4])
-            rows.append(
-                f"<div style='margin-top:6px;color:#fee2e2;font-size:13px;'><b>Person #{a.tracker_id}</b> at "
-                f"{escape(a.zone_name)} - {escape(a.timestamp_iso)} - score {a.score:.2f} - incident {a.incident_id}"
-                f"<ul style='margin:2px 0 0 18px;font-size:12px;color:#fecaca;'>{reasons}</ul></div>")
-        return "".join(rows)
-
-    if snap.state == "ACTIVE":
-        silenced = (" <span style='font-size:12px;color:#fca5a5;'>(sound auto-stopped after timeout - still "
-                    "unacknowledged)</span>") if snap.silenced_reason == "timeout" else ""
-        return box("rgba(220,38,38,0.25)", "#ef4444",
-                   f"<div style='font-size:18px;font-weight:800;color:#fecaca;'>ALARM - suspicious interaction "
-                   f"sequence, review now ({len(snap.active_alerts)} active){silenced}</div>"
-                   f"<div style='font-size:12px;color:#fca5a5;'>Raised {escape(snap.raised_at_iso)}. "
-                   f"Press <b>Acknowledge</b> to silence, <b>Reset</b> when resolved. "
-                   f"This flags behaviour for review; it does not establish theft.</div>"
-                   + alert_lines(snap.active_alerts))
-    if snap.state == "ACKNOWLEDGED":
-        return box("rgba(127,29,29,0.25)", "#991b1b",
-                   f"<div style='font-size:15px;font-weight:700;color:#fecaca;'>Alarm acknowledged by "
-                   f"{escape(snap.acknowledged_by)} at {escape(snap.acknowledged_at_iso)} - press Reset when "
-                   f"resolved</div>" + alert_lines(snap.active_alerts))
-    if snap.state == "TEST":
-        return box("rgba(168,85,247,0.2)", "#a855f7",
-                   "<div style='font-size:16px;font-weight:700;color:#e9d5ff;'>ALARM TEST - checking sound and "
-                   "display (not a security event)</div>")
-    if snap.latest_review is not None:
-        r = snap.latest_review
-        return box("rgba(245,158,11,0.15)", "#f59e0b",
-                   f"<div style='font-size:14px;font-weight:700;color:#fde68a;'>Review suggested: person "
-                   f"#{r.tracker_id} at {escape(r.zone_name)} ({escape(r.timestamp_iso[-8:])}, score "
-                   f"{r.score:.2f}) - visual only, no alarm</div>"
-                   f"<div style='font-size:12px;color:#fcd34d;'>{escape('; '.join(r.reasons[:3]))}</div>")
-    return box("rgba(16,185,129,0.08)", "#065f46",
-               "<div style='font-size:14px;color:#6ee7b7;'>Monitoring - no active alarm</div>")
 
 
 def create_pharmaguard_ui(

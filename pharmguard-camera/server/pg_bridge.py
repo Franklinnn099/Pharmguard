@@ -292,9 +292,13 @@ class PharmaGuardBridge:
         p = self._pipelines.get(camera_id)
         if p is None:
             return None
+        from pharmaguard.alarm import format_alarm_html
         s = p.alarm.snapshot()
         return {"state": s.state, "sounding": bool(s.sounding), "sound_seq": int(s.sound_seq), "kind": s.kind,
-                "acknowledged_by": s.acknowledged_by,
+                "acknowledged_by": s.acknowledged_by, "review": s.latest_review is not None,
+                "volume": p.config.alarm.volume,
+                # the webcam strip's banner, word for word (no id: must not shadow the dashboard's #pg-alarm)
+                "banner_html": format_alarm_html(s, p.config.alarm.volume, elem_id=""),
                 "active": [{"title": a.title, "message": a.message, "track_id": a.tracker_id,
                             "time": a.timestamp_iso} for a in s.active_alerts]}
 
