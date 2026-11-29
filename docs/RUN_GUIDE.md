@@ -3,7 +3,8 @@
 **Main path: laptop camera server + iPhone on the same Wi-Fi or hotspot.** No internet is used for frames.
 Why not Colab live: TECHNICAL_DECISIONS §22 (the iPhone reached 0.5-1.1 fps through the tunnel from Ghana; no alarm fired).
 
-Run **only the camera server** on the laptop (not the Gradio dashboard as well): the laptop ran out of memory with both.
+Run the **camera server** (phone in) and the **dashboard** (watch, siren, Event review) on the laptop. Close other apps
+first (Chrome tabs, IDEs): with both running, the laptop once ran out of memory; measured 2026-11-29: dashboard 563 MB.
 
 ---
 
@@ -31,6 +32,16 @@ cd C:\Users\USER\Desktop\pharmguard\pharmguard-camera\server
 The banner shows: `Detector: pharmaguard (yolov8n-pose.pt on cpu)`, `Objects: off`, `In flight: 1`, the **Phone URL**
 (`https://<LAN_IP>:8443/?cam=phone1&start=1`), the Monitor link and a QR code.
 
+Then, in a **second** PowerShell window, the dashboard (same settings file as the phone):
+
+```powershell
+cd C:\Users\USER\Desktop\pharmguard
+python main.py --local --config configs/demo_shelf.yaml
+```
+
+Open `http://127.0.0.1:7860` → **Phone cameras** tab, and **click once anywhere on the page** (browsers keep sound
+locked until a click; the strip says "Alarm sound: ready" when unlocked).
+
 Optional:
 - `$env:PG_ITEMS = "1"` before starting turns on the "every object" boxes. Display only, and they halve the fps on the
   laptop, so leave them off for the demo.
@@ -46,7 +57,8 @@ Optional:
 4. Check the **fps badge** (top right) is **5 or more**. A yellow "too slow for reliable detection" warning means
    weak Wi-Fi: move closer to the router or hotspot.
 5. iPhone: **Settings → Display & Brightness → Auto-Lock → Never**. Keep Safari in the foreground and the phone plugged in.
-6. Laptop: open the **Monitor** link from the banner (`http://<LAN_IP>:8000/monitor`) to watch the annotated feed live.
+6. Laptop: watch in the dashboard's **Phone cameras** tab: annotated feed, REVIEW/ALARM banner, siren, Acknowledge and
+   Reset. (The camera server's own `/monitor` page also works, without the banner.)
 
 If the server's certificate is new, the iPhone needs the one-time profile: `pharmguard-camera/README.md` → "iPhone".
 
@@ -68,7 +80,7 @@ If the server's certificate is new, the iPhone needs the one-time profile: `phar
 | 3. Wrists | Raise a hand | Wrist markers on the Monitor feed |
 | 4. Shelf contact | Reach an arm into the zone | The zone on the Monitor feed changes to its CONTACT highlight |
 | 5. Browsing | Reach in several times, look at items at chest height, put them back | **No** review, no alarm |
-| 6. Staged concealment | Reach in, then within 1-2 s put the hand into a handbag/pocket and walk away | Amber **For staff review**, then red **ALARM** + siren on the phone; **Acknowledge** silences it, **Reset alarm** clears it |
+| 6. Staged concealment | Reach in, then within 1-2 s put the hand into a handbag/pocket and walk away | Amber **For staff review**, then red **ALARM** + siren on the phone and in the dashboard tile; event + clip in **Event review** (Camera = phone1); **Acknowledge** silences it, **Reset alarm** clears it |
 | 7. Restart | Tap **Stop** on the phone, wait 5 s, tap **Start** | Tile shows offline, then live again; still the rear camera |
 
 Evidence clips and the event database for phone cameras are saved in `pharmguard-camera/server/data/`. They contain faces:
@@ -82,7 +94,9 @@ staged, consenting participants only, and never commit `data/`.
 | Phone cannot reach the laptop | Same network? Windows firewall (Private)? Hotspot set to Private? |
 | fps badge yellow (< 5) | Move closer to the router/hotspot; close other apps on the laptop; keep `PG_ITEMS` off |
 | "Access key missing or wrong" | Scan the current QR again (a new `PG_ACCESS_KEY` invalidates old links) |
-| Laptop runs out of memory | Run only the camera server; close the Gradio dashboard |
+| Laptop runs out of memory | Close other apps; last resort: stop the dashboard and use `/monitor` (no Event review then) |
+| Phone tile says "No shelf zone" | Draw and save a zone for that phone (section 4); no alerts until then |
+| Phone events missing in Event review | Click **Refresh** in Event review; both servers must use the same `data/` (default: repo `data/`) |
 
 ---
 

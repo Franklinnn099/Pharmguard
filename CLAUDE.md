@@ -30,6 +30,7 @@ pharmguard/
 ├── docs/RUN_GUIDE.md               # 1 Dec demo run guide (laptop camera server + iPhone); Colab = GPU evidence
 ├── configs/demo_shelf.yaml         # Demo zones/thresholds (pass with --config)
 ├── tools/e2e_benchmark.py          # Browser-equivalent HTTP round-trip benchmark (run from laptop)
+├── tools/e2e_scripted_phone.py     # Live phone-path e2e: real camera server + fake phones, scripted pose only
 ├── tools/track_video.py            # Run pipeline on recorded video (video time); tracking report + annotated MP4
 │
 ├── pharmaguard/                    # Core Python package
