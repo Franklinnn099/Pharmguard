@@ -27,4 +27,4 @@ behavior:
 
 objects:
   enabled: true        # detect handbags/backpacks as concealment targets
-  frame_stride: 3
+  interval_sec: 0.3   # seconds between bag detections (time-based: same for webcam and phone)

@@ -111,6 +111,9 @@ def test_dashboard_head_contains_fast_client():
     from pharmaguard.ui import DASHBOARD_HEAD
     assert FAST_STREAM_HEAD in DASHBOARD_HEAD
     assert "pg/frame" in FAST_STREAM_HEAD
+    # Rear camera first (phones), webcam fallback (laptops); frames are never mirrored.
+    assert "cam({exact: 'environment'})" in FAST_STREAM_HEAD and "cam({ideal: 'environment'})" in FAST_STREAM_HEAD
+    assert "scaleX(-1" not in FAST_STREAM_HEAD and "scale(-1" not in FAST_STREAM_HEAD
 
 
 def _free_port() -> int:
@@ -206,3 +209,125 @@ def test_overlay_carries_alarm_sound_state_and_dashboard_uses_it():
     snd = pipeline.last_output.metadata["overlay"]["sound"]
     assert snd["sounding"] is True and snd["kind"] == "TEST" and snd["seq"] >= 1
     assert "__pgAlarmFast" in DASHBOARD_HEAD
+
+
+# ---- watch view (GET /pg/watch): another logged-in browser sees the stream a phone is sending
+
+def test_watch_returns_newest_frame_and_times_out_without_a_camera():
+    svc = _identity_service([])
+    assert svc.wait_latest(-1, timeout=0.05) is None                 # nobody streaming yet
+    svc.handle(_jpeg(10), seq=0)                                      # image mode: always published
+    svc.handle(_jpeg(200), seq=1)
+    frame_id, jpeg, age = svc.wait_latest(-1, timeout=0.05)
+    assert frame_id == 2 and age < 1.0
+    assert cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)[0, 0, 0] > 150   # the newest, not the first
+    assert svc.wait_latest(frame_id, timeout=0.05) is None            # nothing newer
+
+
+def test_watch_long_poll_wakes_on_the_next_frame():
+    svc = _identity_service([])
+    got: dict = {}
+    t = threading.Thread(target=lambda: got.update(r=svc.wait_latest(-1, timeout=5)))
+    t.start()
+    time.sleep(0.1)
+    t0 = time.monotonic()
+    svc.handle(_jpeg(30), seq=0)
+    t.join(5)
+    assert got["r"] is not None and got["r"][0] == 1 and time.monotonic() - t0 < 1.0
+
+
+class _OverlayResult:
+    def __init__(self, rgb):
+        self.annotated_frame_rgb = rgb
+        self.metadata = {"overlay": {"persons": []}}
+
+
+def test_overlay_mode_encodes_for_watchers_only_while_someone_watches():
+    svc = FastFrameService(_OverlayResult)
+    assert svc.handle(_jpeg(10), seq=0, mode="overlay").media_type == "application/json"
+    assert svc._watch_id == 0                                          # no viewer: no extra JPEG encode
+    assert svc.wait_latest(-1, timeout=0.01) is None                   # a viewer arrives
+    res = svc.handle(_jpeg(20), seq=1, mode="overlay")
+    assert res.media_type == "application/json"                        # the phone still gets its overlay
+    frame_id, jpeg, _ = svc.wait_latest(-1, timeout=0.05)
+    assert frame_id == 2 and cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR) is not None
+
+
+def test_watch_never_goes_back_to_an_older_frame():
+    svc = _identity_service([])
+    svc._publish(5, b"new")
+    svc._publish(4, b"old")                                            # a slower encode finishing late
+    assert svc.wait_latest(-1, timeout=0.01)[:2] == (5, b"new")
+
+
+def test_dashboard_has_watch_button_and_client():
+    from pharmaguard.fast_stream import FAST_STREAM_HTML
+    assert "id='pg-fast-watch'" in FAST_STREAM_HTML
+    assert "pg/watch?after=" in FAST_STREAM_HEAD
+
+
+def test_live_server_watch_requires_login_and_shows_the_phone_stream():
+    """Real server + login + real YOLO: the 'phone' client streams in overlay mode, a second logged-in client
+    (the laptop) watches and receives the annotated JPEGs; an anonymous client is refused."""
+    import ultralytics
+    from pharmaguard.fast_stream import WATCH_PATH
+    from pharmaguard.ui import create_pharmaguard_ui
+
+    bus = cv2.imread(os.path.join(os.path.dirname(ultralytics.__file__), "assets", "bus.jpg"))
+    frame = cv2.imencode(".jpg", cv2.resize(bus, (640, 480)))[1].tobytes()
+    pipeline = PharmaGuardPipeline(PharmaGuardConfig())
+    demo = create_pharmaguard_ui(pipeline)
+    demo.queue()
+    port = _free_port()
+    try:
+        demo.launch(server_name="127.0.0.1", server_port=port, prevent_thread_lock=True, quiet=True,
+                    auth=("op", "pw"))
+        install_fast_stream_route(demo.server_app, FastFrameService(pipeline.process_frame), require_login=True)
+        base = f"http://127.0.0.1:{port}"
+        with httpx.Client(timeout=60) as anon:
+            assert anon.get(base + WATCH_PATH).status_code == 401
+        with httpx.Client(timeout=60) as phone, httpx.Client(timeout=60) as laptop:
+            for c in (phone, laptop):
+                assert c.post(base + "/login", data={"username": "op", "password": "pw"}).status_code < 400
+            assert laptop.get(base + WATCH_PATH, params={"after": -1}).status_code == 204   # no camera yet
+            got: dict = {}
+            t = threading.Thread(target=lambda: got.update(r=laptop.get(base + WATCH_PATH, params={"after": -1})))
+            t.start()
+            time.sleep(0.2)
+            for seq in range(3):
+                r = phone.post(base + FRAME_PATH, content=frame,
+                               headers={"X-PG-Seq": str(seq), "X-PG-Mode": "overlay", "X-PG-Session": "iphone"})
+                assert r.status_code == 200 and r.headers["content-type"].startswith("application/json")
+            t.join(30)
+            w = got["r"]
+            assert w.status_code == 200 and w.headers["content-type"] == "image/jpeg"
+            assert int(w.headers["X-PG-Watch-Id"]) >= 1
+            img = cv2.imdecode(np.frombuffer(w.content, np.uint8), cv2.IMREAD_COLOR)
+            assert img is not None and img.shape[1] == 480                 # default watch size (phone sent 640)
+            last = laptop.get(base + WATCH_PATH, params={"after": 0})
+            assert last.status_code == 200 and int(last.headers["X-PG-Watch-Id"]) == 3   # newest of the 3
+    finally:
+        demo.close()
+
+
+def test_watch_frames_are_downscaled_to_the_watchers_size():
+    """The laptop's download, not the phone's, limits the watch view on a slow link: frames are smaller + lower quality."""
+    import ultralytics
+    from pharmaguard.fast_stream import WATCH_DEFAULT_WIDTH
+    bus = cv2.imread(os.path.join(os.path.dirname(ultralytics.__file__), "assets", "bus.jpg"))
+    frame = cv2.imencode(".jpg", cv2.resize(bus, (640, 480)))[1].tobytes()
+    svc = FastFrameService(lambda rgb: rgb)
+    sizes = {}
+    for seq, width in enumerate((None, 640, 320)):
+        svc.wait_latest(10 ** 9, timeout=0, width=width)              # a watcher asks (sets the size)
+        full = svc.handle(frame, seq=seq).body                        # the sender still gets its full frame
+        frame_id, jpeg, _ = svc.wait_latest(-1, timeout=0.05)
+        img = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+        expected_w = width or WATCH_DEFAULT_WIDTH
+        assert img.shape[1] == expected_w and img.shape[0] == expected_w * 3 // 4
+        assert cv2.imdecode(np.frombuffer(full, np.uint8), cv2.IMREAD_COLOR).shape[1] == 640
+        sizes[expected_w] = len(jpeg)
+    sizes["sender"] = len(full)
+    assert sizes[320] < sizes[480] < sizes[640] < sizes["sender"]
+    svc.wait_latest(10 ** 9, timeout=0, width=99999)
+    assert svc._watch_width == 1280                                    # clamped

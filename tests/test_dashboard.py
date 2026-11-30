@@ -180,7 +180,7 @@ def test_review_tab_end_to_end_with_recorded_clip(tmp_path):
     fns = {getattr(f.fn, "__name__", ""): f.fn for f in demo.fns.values()}
     rows, uids, stats = fns["load"]("All", "All")
     assert len(rows) == 2 and "2</b> recorded events" in stats
-    alert_row = next(i for i, r in enumerate(rows) if r[1] == "ALERT")
+    alert_row = next(i for i, r in enumerate(rows) if r[2] == "ALERT" and r[1] == "webcam-01")
     uid, details, clip, verdict, note = fns["select"](uids, Sel([alert_row, 0]))
     assert "Why it was flagged" in details and "bag" in details
     assert clip and os.path.exists(clip)                                     # playable clip served to gr.Video

@@ -39,3 +39,36 @@ def test_pipeline_reset_state():
     assert pipeline.frame_counter == 0
     assert len(pipeline.alert_manager.alert_history) == 0
     assert len(pipeline.tracker.tracked_registry) == 0
+
+
+def test_bag_detector_cadence_is_time_based_not_frame_based():
+    """Bag boxes refresh every objects.interval_sec of frame time, so a 10 fps phone and a 30 fps webcam run the
+    bag model equally often over the same seconds."""
+    from pharmaguard.detector import DetectionResult
+
+    class Empty:
+        def detect(self, frame):
+            return DetectionResult()
+
+        def get_model_info(self):
+            return {"device": "cpu", "model_name": "empty", "has_keypoints": True}
+
+    class CountingBags(Empty):
+        calls = 0
+
+        def detect(self, frame):
+            CountingBags.calls += 1
+            return DetectionResult()
+
+    def runs(fps):
+        cfg = PharmaGuardConfig()
+        cfg.objects.enabled, cfg.recording.enabled = False, False
+        cfg.objects.on_demand = False                  # run continuously so only the cadence is measured
+        p = PharmaGuardPipeline(cfg, detector=Empty())
+        p.object_detector, CountingBags.calls = CountingBags(), 0
+        frame = np.zeros((240, 320, 3), np.uint8)
+        for i in range(int(3.0 * fps)):
+            p.process_frame(frame, timestamp=i / fps)
+        return CountingBags.calls
+
+    assert abs(runs(10) - runs(30)) <= 1 and 9 <= runs(30) <= 11      # 3 s / 0.3 s

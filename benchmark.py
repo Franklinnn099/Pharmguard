@@ -111,7 +111,7 @@ def run_benchmark(num_frames: int = 100, width: int = 1280, height: int = 720, v
     print(f"Input -> processed: {width}x{height} -> {out.metadata['resolution']}  "
           f"(source: {'video ' + video if video else 'sample photo'})")
     print(f"Return encoding   : {config.stream.output_format}")
-    print(f"Bag detector      : {'every ' + str(config.objects.frame_stride) + ' frames' if config.objects.enabled else 'disabled'}"
+    print(f"Bag detector      : {'at most every ' + str(config.objects.interval_sec) + ' s' if config.objects.enabled else 'disabled'}"
           f"  ('objects' row averages in the frames where it does not run)")
     print(f"Frames measured   : {n}   mean detections/frame: {statistics.mean(detections):.1f}")
     print("-" * 72)

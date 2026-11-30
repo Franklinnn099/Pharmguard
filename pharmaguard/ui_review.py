@@ -14,7 +14,7 @@ import gradio as gr
 
 from pharmaguard.storage import REVIEW_STATUSES, EventRecord, EventStore
 
-TABLE_HEADERS = ["Time", "Severity", "Person", "Zone", "Score", "Review", "Acknowledged by", "Clip"]
+TABLE_HEADERS = ["Time", "Camera", "Severity", "Person", "Zone", "Score", "Review", "Acknowledged by", "Clip"]
 STATUS_LABELS = {"open": "Open", "confirmed": "Confirmed", "false_alarm": "False alarm", "dismissed": "Dismissed"}
 PLAYABLE = ("saved", "saved_not_browser_playable")
 
@@ -25,7 +25,7 @@ def events_table(store: EventStore, severity: str = "All", status: str = "All",
     events = store.list_events(limit=limit,
                                severity=None if severity in ("All", "", None) else severity,
                                review_status=None if status in ("All", "", None) else status)
-    rows = [[e.created_at, "ALERT" if e.severity == "ALERT" else "REVIEW", f"#{e.tracker_id}", e.zone,
+    rows = [[e.created_at, e.camera_id, "ALERT" if e.severity == "ALERT" else "REVIEW", f"#{e.tracker_id}", e.zone,
              round(e.score or 0.0, 2), STATUS_LABELS.get(e.review_status, e.review_status),
              e.acknowledged_by or "", e.clip_status] for e in events]
     return rows, [e.event_uid for e in events]
