@@ -741,3 +741,26 @@ differences were in what each was *given*. Fixed without touching detection, beh
   Gradio; `elem_id=""` so it never shadows the strip's `#pg-alarm`), the same two buttons (Acknowledge alarm / Reset
   alarms), the siren at `alarm.volume`, polled every 0.5 s (= `alarm.poll_interval_sec`, was 1 s). Event review gained a
   **Camera** column; phone events carry the phone name.
+
+## 24. Watch View for Option 1 (2026-11-30, owner: "build the watch view for option 1")
+
+**Problem:** in Colab Option 1 the iPhone opens the `gradio.live` dashboard and streams with **Start camera**. Each
+annotated result went back only to the sender (`POST /pg/frame`), so the laptop showing the same dashboard had alarm
+strip, panels and Event review, but **no video**.
+
+**Change:** `FastFrameService` keeps the newest annotated frame; `GET /pg/watch?after=<id>` (same login as `/pg/frame`)
+long-polls for a newer one (2 s, then 204). The Live monitor tab has **Watch other camera**: the laptop draws those JPEGs
+on the same canvas. Long-poll was chosen over MJPEG because a request/response per frame passes any proxy (the
+`gradio.live` relay could buffer a never-ending response), and each reply is the newest frame, so a slow link skips
+frames instead of falling behind.
+
+**Cost:** in overlay mode (the iPhone's default) the server does not encode a JPEG at all; it now encodes one per
+processed frame **only while someone watched in the last 5 s** (5.1 ms p50 on the laptop CPU, §2 benchmark; less on a T4),
+inside the sending phone's request. The watcher's download (~40-80 KB per frame) uses Colab's upload, not the phone's.
+
+**Unchanged:** processing order, ordering rules and the single-stream model. Two browsers must not both **Start camera**
+(the server tracks one camera session; they would reset each other's numbering). Watch refuses to start while this
+browser's own camera runs, and Start camera stops watching.
+
+**Verified:** unit + live-server tests (`tests/test_fast_stream.py`), Chrome on a local logged-in server with a fake phone.
+**Not verified:** over `gradio.live`, with the iPhone, or on a T4.

@@ -1,10 +1,10 @@
 # PharmaGuard — Project Status Report
 
-**Last updated**: 2026-11-27 (demo runs on the laptop + iPhone, Colab = GPU evidence §22; phone cameras §21; fast stream transport §12; "item not returned" alarm trigger §13; pocket detection + diagnostics §14; smooth display mode §15; synced boxes §16; delay control §17; prediction jitter fix §18; siren via fast stream + duplicate-pose suppression §19; bent-elbow pocket rule + faster alarm §20)
+**Last updated**: 2026-11-30 (Option 1 watch view §24; demo runs on the laptop + iPhone, Colab = GPU evidence §22; phone cameras §21; fast stream transport §12; "item not returned" alarm trigger §13; pocket detection + diagnostics §14; smooth display mode §15; synced boxes §16; delay control §17; prediction jitter fix §18; siren via fast stream + duplicate-pose suppression §19; bent-elbow pocket rule + faster alarm §20)
 **Milestone**: December 1, 2026 live demonstration
 **Demo setup (decided 2026-11-27)**: **iPhone (rear camera, landscape) + laptop camera server on the same Wi-Fi/hotspot**,
 facing a **mock shelf**. Colab is GPU evidence only (TECHNICAL_DECISIONS §22). Run guide: **`docs/RUN_GUIDE.md`**.
-**Test suite**: 187 passed (`python -m pytest tests/ -v`, dev laptop, CPU, Python 3.13, 2026-11-29)
+**Test suite**: 194 passed (`python -m pytest tests/ -v`, dev laptop, CPU, Python 3.13, 2026-11-30)
 
 > Every item below is marked by how it was verified. "Unverified" means it was not executed.
 > The previous version of this file contained claims that the audit found false. See `docs/AUDIT_2026-11-19.md`.
@@ -50,6 +50,7 @@ facing a **mock shelf**. Colab is GPU evidence only (TECHNICAL_DECISIONS §22). 
 | **Phone path end to end, live (2026-11-29):** real camera server + real dashboard (`main.py --local --config configs/demo_shelf.yaml`) + Chrome; fake phones over a real WebSocket at 10 fps, **pose detector scripted** (`tools/e2e_scripted_phone.py`; tracker, behaviour, alerts, alarm, store, clips real) | `conceal` (shelf -> bag -> leave): REVIEW at 3.15 s, ALARM at 5.78 s, one siren `sound_seq`; dashboard tile showed the red ALARM banner with reasons; siren oscillator started in the dashboard page (audio context running) and auto-stopped at 60 s; tile Acknowledge -> ACKNOWLEDGED by "dashboard", Reset -> IDLE; Event review listed REVIEW + ALERT with Camera = conceal, ALERT clip "saved (h264)" loaded in the player. `browse` (5 shelf reaches + examine): max score 0.35 (= browsing cap), no review, no alarm, no events. "No zone" warning shown before the zone was drawn. **Not with real pose detection or the iPhone** |
 | Memory, both processes up (2026-11-29) | Dashboard 563 MB, scripted camera server 453 MB (no YOLO loaded; a real one is larger), 2.2 GB of 16 GB free with the owner's other apps open. **Real camera server + dashboard together not re-measured** |
 | Phone fps badge; "too slow for reliable detection" (< 5 fps or stalled) on phone, `/monitor`, dashboard tab; "Rotate to landscape" hint for portrait frames | Tests + Chrome with a throttled fake phone (~2 fps) and portrait/landscape fake cameras (`tools/pwa_slow_fps_check.js`, `tools/pwa_rotate_hint_check.js`) |
+| **Watch view (2026-11-30, TECHNICAL_DECISIONS §24):** a second logged-in browser (the laptop) shows the annotated stream another browser (the iPhone, Option 1) sends: Live monitor → **Watch other camera** (`GET /pg/watch` long-poll) | `tests/test_fast_stream.py` (6 tests: newest frame, long-poll wake, encode only while watched, never older, login 401, real server + YOLO with a phone client in overlay mode and a laptop client watching). Chrome on a local server with login, fake phone (bus.jpg, overlay mode, 5-6 fps on CPU): annotated frames with IDs shown, 2-4 fps displayed on the same CPU laptop; Stop ends it; "waiting for a camera" with no phone. **Not yet over `gradio.live` or with the iPhone** |
 | Colab notebook Option 2 (camera server on T4 + Cloudflare tunnel) and Option 1 fixes (branch clone, CUDA-safe install) | `tests/test_colab_notebook.py` (static: compile, order, safety rules) + local simulation of the cells; **owner ran it on a T4**: tunnel cell worked first time, numbers in §2c |
 
 ## 2. Measured performance (dev laptop, CPU only)
@@ -109,6 +110,8 @@ Real iPhone over the laptop's Wi-Fi with these defaults: **not yet measured**. R
 - [x] `benchmark.py` on a T4: recorded in §2c.
 - [x] Option 2 (camera server + tunnel) on a T4 with the real iPhone: recorded in §2c (too slow from Ghana).
 - [ ] Use **Start camera** (fast stream) through `gradio.live` on a T4: record Displayed FPS and the browser round trip for 2 and 3 frames in flight.
+- [ ] Option 1 with the iPhone streaming and the laptop on **Watch other camera**: record the iPhone's detections/s and the laptop's "FPS shown here"; confirm a staged concealment raises the alarm on the laptop.
+- [ ] Option 2 O2-10 (dashboard Phone cameras tab on Colab): never run; data dir fixed to the camera server's on 2026-11-30.
 - [ ] Stream the laptop webcam through `gradio.live`, then record the dashboard's Delivered FPS, Displayed FPS, cycle p50/p95, and server ms.
 - [ ] Run `python tools/e2e_benchmark.py --url <share-url> --user … --password …` from the laptop and record the output.
 - [ ] Confirm the share URL and the generated password are visible in the launch cell output (launch now uses `!python main.py`).
