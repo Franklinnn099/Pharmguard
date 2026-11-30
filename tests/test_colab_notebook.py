@@ -112,3 +112,12 @@ def test_both_options_say_run_only_one():
 
 def test_o2_10_is_labelled_not_for_the_demo():
     assert _cell("# O2-10").startswith("# O2-10 (OPTIONAL, NOT FOR THE DEMO")
+
+
+def test_o2_10_dashboard_shares_the_camera_servers_data_dir():
+    # The camera server stores phone events under PHARMAGUARD_DATA_DIR (O2-5); the dashboard's Event review must
+    # read the same DB, or phone alerts and clips never appear there.
+    assert 'PHARMAGUARD_DATA_DIR="/content/pg_cam_data"' in _cell("# O2-5")
+    src = _cell("# O2-10")
+    assert '"--data-dir", os.environ["PHARMAGUARD_DATA_DIR"]' in src
+    assert "/content/pg_data" not in src
