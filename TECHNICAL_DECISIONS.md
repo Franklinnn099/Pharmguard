@@ -764,3 +764,10 @@ browser's own camera runs, and Start camera stops watching.
 
 **Verified:** unit + live-server tests (`tests/test_fast_stream.py`), Chrome on a local logged-in server with a fake phone.
 **Not verified:** over `gradio.live`, with the iPhone, or on a T4.
+
+**Smaller watch frames (2026-11-30, owner: "the feed from the phone is lagging" → "make the laptop watch frames
+smaller").** Watch frames are now encoded separately from the sender's: downscaled to the watcher's **Watch size**
+(480 px default; 640 / 320 selectable; `?w=`, clamped 160-1280) at JPEG quality 60 (sender keeps 80). Measured on
+`bus.jpg` 640x480: sender frame 86.5 KB; watch 640 px 59.3 KB, **480 px 32.0 KB**, 320 px 16.6 KB. In Chrome on the local
+server (annotated frames): 63 / 34 / 18 KB per frame. The phone's own frames and the pipeline input are unchanged; the
+extra encode still runs only while someone watched in the last 5 s. Not yet measured over `gradio.live`.

@@ -303,8 +303,31 @@ def test_live_server_watch_requires_login_and_shows_the_phone_stream():
             assert w.status_code == 200 and w.headers["content-type"] == "image/jpeg"
             assert int(w.headers["X-PG-Watch-Id"]) >= 1
             img = cv2.imdecode(np.frombuffer(w.content, np.uint8), cv2.IMREAD_COLOR)
-            assert img is not None and img.shape[1] == 640
+            assert img is not None and img.shape[1] == 480                 # default watch size (phone sent 640)
             last = laptop.get(base + WATCH_PATH, params={"after": 0})
             assert last.status_code == 200 and int(last.headers["X-PG-Watch-Id"]) == 3   # newest of the 3
     finally:
         demo.close()
+
+
+def test_watch_frames_are_downscaled_to_the_watchers_size():
+    """The laptop's download, not the phone's, limits the watch view on a slow link: frames are smaller + lower quality."""
+    import ultralytics
+    from pharmaguard.fast_stream import WATCH_DEFAULT_WIDTH
+    bus = cv2.imread(os.path.join(os.path.dirname(ultralytics.__file__), "assets", "bus.jpg"))
+    frame = cv2.imencode(".jpg", cv2.resize(bus, (640, 480)))[1].tobytes()
+    svc = FastFrameService(lambda rgb: rgb)
+    sizes = {}
+    for seq, width in enumerate((None, 640, 320)):
+        svc.wait_latest(10 ** 9, timeout=0, width=width)              # a watcher asks (sets the size)
+        full = svc.handle(frame, seq=seq).body                        # the sender still gets its full frame
+        frame_id, jpeg, _ = svc.wait_latest(-1, timeout=0.05)
+        img = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+        expected_w = width or WATCH_DEFAULT_WIDTH
+        assert img.shape[1] == expected_w and img.shape[0] == expected_w * 3 // 4
+        assert cv2.imdecode(np.frombuffer(full, np.uint8), cv2.IMREAD_COLOR).shape[1] == 640
+        sizes[expected_w] = len(jpeg)
+    sizes["sender"] = len(full)
+    assert sizes[320] < sizes[480] < sizes[640] < sizes["sender"]
+    svc.wait_latest(10 ** 9, timeout=0, width=99999)
+    assert svc._watch_width == 1280                                    # clamped

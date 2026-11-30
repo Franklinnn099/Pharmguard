@@ -44,6 +44,9 @@ WATCH_PATH = "/pg/watch"
 MAX_BODY_BYTES = 4 * 1024 * 1024  # a 640x480 JPEG is ~40-80 KB
 WATCH_WAIT_SEC = 2.0              # long-poll: a watcher waits this long for the next frame, then asks again
 WATCH_IDLE_SEC = 5.0              # frames are encoded for watchers only while one asked within this time
+WATCH_DEFAULT_WIDTH = 480         # watch frames are downscaled to this width (px) unless the watcher picks another
+WATCH_MIN_WIDTH, WATCH_MAX_WIDTH = 160, 1280
+WATCH_JPEG_QUALITY = 60           # vs 80 for the sender's own frames
 
 
 @dataclass
@@ -75,19 +78,26 @@ class FastFrameService:
         self._watch_jpeg = b""
         self._watch_at = 0.0                # monotonic time of the published frame
         self._watch_seen = -1e9             # monotonic time a viewer last asked
+        self._watch_width = WATCH_DEFAULT_WIDTH
 
     def watching(self) -> bool:
         return time.monotonic() - self._watch_seen < WATCH_IDLE_SEC
 
     def _publish(self, frame_no: int, jpeg: bytes) -> None:
+        if not jpeg:
+            return
         with self._watch_cond:
             if frame_no > self._watch_id:   # encodes run outside the processing lock; never publish an older frame
                 self._watch_id, self._watch_jpeg, self._watch_at = frame_no, jpeg, time.monotonic()
                 self._watch_cond.notify_all()
 
-    def wait_latest(self, after: int, timeout: float = WATCH_WAIT_SEC) -> Optional[Tuple[int, bytes, float]]:
+    def wait_latest(self, after: int, timeout: float = WATCH_WAIT_SEC,
+                    width: Optional[int] = None) -> Optional[Tuple[int, bytes, float]]:
         """Newest annotated frame newer than ``after`` as (id, jpeg, age_sec), waiting up to ``timeout``; None if
-        no new frame came (no camera streaming)."""
+        no new frame came (no camera streaming). ``width`` = the watcher's chosen frame width (applies from the
+        next frame; the last watcher to ask sets it)."""
+        if width is not None:
+            self._watch_width = min(WATCH_MAX_WIDTH, max(WATCH_MIN_WIDTH, int(width)))
         self._watch_seen = time.monotonic()
         after = max(after, 0)                # id 0 = nothing published yet
         with self._watch_cond:
@@ -124,19 +134,27 @@ class FastFrameService:
             self.processed += 1
             frame_no = self.processed
         annotated_rgb = getattr(result, "annotated_frame_rgb", result)
+        if self.watching():
+            self._publish(frame_no, self._encode_watch(annotated_rgb))
         overlay = (getattr(result, "metadata", None) or {}).get("overlay") if mode == "overlay" else None
-        jpeg = b""
-        if overlay is None or self.watching():
-            ok, buf = cv2.imencode(".jpg", cv2.cvtColor(annotated_rgb, cv2.COLOR_RGB2BGR),
-                                   [cv2.IMWRITE_JPEG_QUALITY, self._quality])
-            if not ok:
-                return FrameResult(status=500)
-            jpeg = buf.tobytes()
-            self._publish(frame_no, jpeg)
         if overlay is not None:
             return FrameResult(status=200, body=json.dumps(overlay, separators=(",", ":")).encode(),
                                media_type="application/json")
-        return FrameResult(status=200, body=jpeg)
+        ok, buf = cv2.imencode(".jpg", cv2.cvtColor(annotated_rgb, cv2.COLOR_RGB2BGR),
+                               [cv2.IMWRITE_JPEG_QUALITY, self._quality])
+        if not ok:
+            return FrameResult(status=500)
+        return FrameResult(status=200, body=buf.tobytes())
+
+    def _encode_watch(self, annotated_rgb: np.ndarray) -> bytes:
+        """Smaller, lower-quality JPEG for watchers: their download, not the phone's, is what a slow link limits."""
+        h, w = annotated_rgb.shape[:2]
+        img = cv2.cvtColor(annotated_rgb, cv2.COLOR_RGB2BGR)
+        if w > self._watch_width:
+            img = cv2.resize(img, (self._watch_width, max(1, round(h * self._watch_width / w))),
+                             interpolation=cv2.INTER_AREA)
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, WATCH_JPEG_QUALITY])
+        return buf.tobytes() if ok else b""
 
 
 def install_fast_stream_route(fastapi_app: Any, service: FastFrameService, require_login: bool) -> None:
@@ -171,7 +189,7 @@ def install_fast_stream_route(fastapi_app: Any, service: FastFrameService, requi
                         headers={"Cache-Control": "no-store"})
 
     async def pg_watch(request: Request) -> Response:
-        """Watch view: long-poll for the newest annotated frame (GET /pg/watch?after=<last id>).
+        """Watch view: long-poll for the newest annotated frame (GET /pg/watch?after=<last id>&w=<width px>).
         200 image/jpeg + X-PG-Watch-Id / X-PG-Watch-Age-Ms, or 204 when no camera sent a new frame in time."""
         if require_login:
             user = await fastapi_app.get_current_user(request)
@@ -181,7 +199,11 @@ def install_fast_stream_route(fastapi_app: Any, service: FastFrameService, requi
             after = int(request.query_params.get("after", "-1"))
         except ValueError:
             after = -1
-        got = await run_in_threadpool(service.wait_latest, after)
+        try:
+            width: Optional[int] = int(request.query_params["w"]) if "w" in request.query_params else None
+        except ValueError:
+            width = None
+        got = await run_in_threadpool(service.wait_latest, after, WATCH_WAIT_SEC, width)
         if got is None:
             return Response(status_code=204, headers={"Cache-Control": "no-store"})
         frame_id, jpeg, age = got
@@ -466,12 +488,15 @@ FAST_STREAM_HEAD = """
 
   // ---- watch view: show the annotated stream another logged-in device (e.g. the iPhone) is sending.
   // Long-polls GET pg/watch; each reply is the newest processed frame, so a slow link skips frames, never lags.
-  const W = {on:false, after:-1, frames:0, age:null};
+  const W = {on:false, after:-1, frames:0, age:null, kb:0};
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   async function watchLoop() {
     while (W.on) {
       try {
-        const res = await fetch(base() + 'pg/watch?after=' + W.after, {credentials:'same-origin', cache:'no-store'});
+        const ws = $('pg-watch-size');
+        const res = await fetch(base() + 'pg/watch?after=' + W.after + '&w=' + (ws ? ws.value : '480'),
+                                {credentials:'same-origin', cache:'no-store'});
+        W.kb = parseInt(res.headers.get('Content-Length') || '0', 10) / 1024;
         if (!W.on) break;
         if (res.status === 200) {
           W.after = parseInt(res.headers.get('X-PG-Watch-Id') || '-1', 10);
@@ -528,6 +553,7 @@ FAST_STREAM_HEAD = """
     if (el && S.running) el.textContent = what + ' | browser round trip p50 ' + median(S.rtts).toFixed(0) +
         ' / p95 ' + p95(S.rtts).toFixed(0) + ' ms | ' + S.maxInflight + ' in flight';
     if (el && W.on) el.textContent = 'Watching: ' + W.frames + ' FPS shown here' +
+        (W.kb ? ' | ' + W.kb.toFixed(0) + ' KB/frame' : '') +
         (W.age !== null ? ' | frame age at the server ' + W.age.toFixed(0) + ' ms (excludes the trip to this browser)' : '');
     window.__pgFast = {running: S.running, seq: S.seq, rttP50: median(S.rtts), mode: S.mode,
                        painted: S.painted, updates: S.updates, delay: S.delay, buffered: S.frames.length,
@@ -544,6 +570,10 @@ FAST_STREAM_HTML = """
     <button id='pg-fast-start' style='background:#0284c7;color:white;border:none;border-radius:6px;padding:6px 14px;font-weight:600;cursor:pointer;'>Start camera</button>
     <button id='pg-fast-stop' style='background:#334155;color:white;border:none;border-radius:6px;padding:6px 14px;cursor:pointer;'>Stop</button>
     <button id='pg-fast-watch' title="Show the annotated stream another logged-in device (e.g. the iPhone) is sending. Do not Start camera here at the same time." style='background:#7c3aed;color:white;border:none;border-radius:6px;padding:6px 14px;font-weight:600;cursor:pointer;'>Watch other camera</button>
+    <label style='font-size:12px;color:#94a3b8;' title='Size of the frames this laptop downloads while watching. Smaller = less lag on a slow connection'>Watch size
+      <select id='pg-watch-size' style='background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:4px;'>
+        <option value='640'>640 px</option><option value='480' selected>480 px</option><option value='320'>320 px</option>
+      </select></label>
     <label style='font-size:12px;color:#94a3b8;'>Display
       <select id='pg-fast-mode' style='background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:4px;'>
         <option value='synced' selected>Smooth video + detections</option>
