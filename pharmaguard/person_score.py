@@ -166,6 +166,8 @@ class PersonScoreEngine:
                 continue
             tid = self._relinked.get(e.tracker_id, e.tracker_id)
             detail = (e.reasons[0] if e.event_type in RULES and e.reasons else e.zone_name) or ""
+            if e.trigger:
+                detail += f" [{e.trigger}]"
             if e.zone_name:
                 self._tracks.setdefault(tid, _Track()).last_zone = e.zone_name
             self._verdict(self.ledger.add(tid, kind, now, detail, points=pts), out)
@@ -199,7 +201,8 @@ class PersonScoreEngine:
                  for z in self.zones if zone_kind(z.zone_type) == "presence"]
         for tid, person in visible.items():
             tr = self._tracks[tid]
-            foot = foot_point(person.current_box, person.keypoints, self.zone_tests.foot_keypoint_min_conf)[0]
+            foot, src = foot_point(person.current_box, person.keypoints, self.zone_tests.foot_keypoint_min_conf)
+            trig = f"foot ({src})"
             for name, ztype, poly in polys:
                 inside = point_in_polygon(foot, poly)
                 cand, since = tr.zones.get(name, (inside, now))
@@ -209,16 +212,19 @@ class PersonScoreEngine:
                 tr.zones[name] = (cand, since)
                 was = name in tr.in_zones
                 if inside != was and now - since >= hold:
+                    out.append(BehaviorEvent(E.ZONE_ENTERED if inside else E.ZONE_LEFT, tid, name, now, trigger=trig,
+                                             description=f"Person #{tid} {'entered' if inside else 'left'} {name} "
+                                                         f"(foot point from {src})."))
                     if inside:
                         tr.in_zones.add(name)
                         tr.last_zone = name
-                        self._verdict(self.ledger.add(tid, "zone_entered", now, name), out)
+                        self._verdict(self.ledger.add(tid, "zone_entered", now, f"{name} [{trig}]"), out)
                         if ztype == "exit":
                             self._exit(tid, now, f"reached {name}", name, out)
                             break
                     else:
                         tr.in_zones.discard(name)
-                        self._verdict(self.ledger.add(tid, "zone_left", now, name), out)
+                        self._verdict(self.ledger.add(tid, "zone_left", now, f"{name} [{trig}]"), out)
 
     def _exit(self, tid: int, now: float, how: str, zone: str, out: List[BehaviorEvent], close: bool = True) -> None:
         if not self.ledger.is_open(tid):

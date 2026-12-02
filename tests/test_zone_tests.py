@@ -248,3 +248,97 @@ def test_zone_editors_show_size_and_split():
               "polygon_normalized": [[0, 0], [1, 0], [1, 0.6], [0, 0.6]]}]
     md = zones_summary(zones, [], 0.30)
     assert "| Wall | shelf | hands | 60% |" in md and "too large to judge hands" in md
+
+
+# --------------------------------------------------------------------------- step 5: debug overlay
+def _replay_pipeline(actor, zones, fps=9.0, debug=True):
+    from pharmaguard.config import PharmaGuardConfig
+    from pharmaguard.detector import DetectionResult
+    from pharmaguard.pipeline import PharmaGuardPipeline
+    states = actor.states(fps)
+
+    class Replay:
+        i = 0
+
+        def detect(self, frame):
+            st = states[min(self.i, len(states) - 1)]
+            self.i += 1
+            kp, box, _ = st
+            return DetectionResult(xyxy=box[None], confidence=np.array([0.9], np.float32),
+                                   class_id=np.zeros(1, np.int32), class_name=["person"], keypoints=kp[None])
+
+        def get_model_info(self):
+            return {"device": "cpu", "model_name": "replay", "has_keypoints": True}
+
+    cfg = PharmaGuardConfig()
+    cfg.objects.enabled = cfg.recording.enabled = False
+    cfg.scene.tampering = "off"
+    cfg.zones = zones
+    cfg.zone_tests.debug_overlay = debug
+    return PharmaGuardPipeline(cfg, detector=Replay()), len(states)
+
+
+def test_debug_overlay_labels_zone_events_with_their_trigger_point():
+    counter = zone("Counter", "counter", 380, 400, 640, 480)
+    actor = Actor(1, 170, [Seg(1.0), Seg(1.2, rw=REACH), Seg(1.0), Seg(1.0, to=500), Seg(2.0)])
+    p, n = _replay_pipeline(actor, [SHELF, counter])
+    seen = set()
+    for i in range(n):
+        p.process_frame(np.zeros((H, W, 3), np.uint8), timestamp=i / 9.0)
+        for texts in p._debug_labels().values():
+            seen.update(texts)
+    assert "Shelf_A <- R wrist" in seen and "Counter <- foot (ankles)" in seen, seen
+    hist = " | ".join(f"{e.kind}: {e.detail}" for e in p.person_score.ledger.history(1))
+    assert "shelf_contact: Shelf_A [R wrist]" in hist and "zone_entered: Counter [foot (ankles)]" in hist
+
+
+def test_debug_overlay_draws_foot_and_wrist_points_only_when_on():
+    actor = Actor(1, 320, [Seg(2.0)])
+    frames = {}
+    for debug in (False, True):
+        p, n = _replay_pipeline(actor, [SHELF], debug=debug)
+        for i in range(n):
+            out = p.process_frame(np.zeros((H, W, 3), np.uint8), timestamp=i / 9.0)
+        frames[debug] = out.annotated_frame_rgb
+    foot = (320, 450)                                               # ankles midpoint of the standing skeleton
+    patch_on = frames[True][foot[1] - 8:foot[1] + 8, foot[0] - 8:foot[0] + 8].astype(int)
+    patch_off = frames[False][foot[1] - 8:foot[1] + 8, foot[0] - 8:foot[0] + 8].astype(int)
+    assert np.abs(patch_on - patch_off).sum() > 0                   # the foot cross is drawn
+    assert not np.array_equal(frames[True], frames[False])
+
+
+def test_debug_switch_on_camera_server_reaches_every_camera(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    from pharmaguard.config import PharmaGuardConfig
+    from pharmaguard.pipeline import PharmaGuardPipeline
+    srv = _camera_server(monkeypatch, tmp_path)
+    c = TestClient(srv.app)
+    cfg = PharmaGuardConfig()
+    cfg.recording.enabled = False
+    p = PharmaGuardPipeline(cfg)
+    srv.bridge._pipelines["cam1"] = p
+    assert c.get("/api/cameras").json()["debug_on"] is False
+    assert c.post("/api/debug", json={"on": True}).json()["debug_on"] is True
+    assert p.config.zone_tests.debug_overlay is True and c.get("/api/cameras").json()["debug_on"] is True
+    c.post("/api/debug", json={"on": False})
+    assert p.config.zone_tests.debug_overlay is False
+    assert c.post("/api/debug", content=b"nope").status_code == 400
+
+
+def test_dashboard_debug_checkbox_sets_the_option():
+    from pharmaguard.config import PharmaGuardConfig
+    from pharmaguard.pipeline import PharmaGuardPipeline
+    from pharmaguard.ui import create_pharmaguard_ui
+    cfg = PharmaGuardConfig()
+    cfg.recording.enabled = cfg.objects.enabled = False
+    p = PharmaGuardPipeline(cfg)
+    fns = {getattr(f.fn, "__name__", ""): f.fn for f in create_pharmaguard_ui(p).fns.values()}
+    fns["set_debug_overlay"](True)
+    assert p.config.zone_tests.debug_overlay is True
+
+
+def test_demo_config_zone_tests_section_matches_defaults():
+    import os
+    from pharmaguard.config import PharmaGuardConfig
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "configs", "demo_shelf.yaml")
+    assert PharmaGuardConfig.load_from_yaml(path).zone_tests == ZoneTestConfig()

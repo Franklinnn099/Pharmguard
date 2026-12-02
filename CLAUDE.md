@@ -45,6 +45,7 @@ pharmguard/
 │   ├── pharmacy.py                 # Zone-typed rules: roles, counter transactions, customer/staff/area rules
 │   ├── ledger.py                   # Per-person visit history + points -> OK / REVIEW / ALARM verdict
 │   ├── person_score.py             # Feeds the ledger from behaviour/pharmacy events, exits, ReID re-link
+│   ├── zone_tools.py               # Zone area share, oversized-contact-zone warning, split a shelf into sections
 │   ├── scene.py                    # Camera tampering, after hours, knife (off), person on the floor
 │   ├── alerts.py                   # AlertManager (throttling, severity grading, JSONL logging)
 │   ├── alarm.py                    # AlarmController: sound once per incident, ack/reset/test, audit
@@ -91,6 +92,8 @@ pharmguard/
     ├── test_colab_notebook.py      # Static checks on the Colab notebook (Option 1 fixes, Option 2 cells)
     ├── pharmacy_scenarios.py       # Multi-person scripted scenes at any fps for the pharmacy rules
     ├── test_pharmacy_*.py          # Zone types, roles, transactions, customer/staff/extra rules, config, normal day
+    ├── test_ledger.py / test_person_score.py  # Visit history + score: purchase OK, walk-out ALARM, mixed REVIEW, ReID
+    ├── test_zone_tests.py          # Contact vs presence zones, debounce, pass-through, editor split, debug overlay
     └── conftest.py                 # Redirects alert log so tests never touch logs/
 ```
 
@@ -131,7 +134,7 @@ python benchmark.py
 1. **Modular Architecture**: Keep functional boundaries clean. Do NOT combine UI, tracking, and detection logic into a single file.
 2. **Abstract Detectors**: All detection backends must inherit from `BaseDetector` in `pharmaguard/detector.py`. This ensures we can switch to Apache 2.0 models (e.g. RT-DETR) without modifying downstream trackers.
 3. **Normalized Coordinates**: Always represent visual zones and regions of interest (ROI) in normalized floats `[0.0, 1.0]` so they remain resolution-independent across varying webcam cameras.
-4. **Hands, not feet, for shelf interaction**: a shelf contact is a wrist keypoint inside a shelf polygon AND outside the person's own torso box. The old feet-point rule applies only to full-body CCTV views and is not used by the behaviour engine.
+4. **Contact zones by wrist, presence zones by foot point, never the person box** (TECHNICAL_DECISIONS §27): shelf, cash_drawer and controlled_cabinet are tested with wrist keypoints only (outside the person's own shoulders-to-knees body column, held `zone_tests.contact_min_sec`); counter, staff_area and exit with the foot point only (ankles, else box bottom-centre, held `zone_tests.presence_min_sec`). Shelf contacts are ignored while a person walks past without dwelling (pass-through filter).
 5. **Alert discipline**: per-person alerts come only from the visit score (`person_score.py`: one REVIEW, one ALARM per visit, history as the reason; `score.enabled: false` = the older per-incident latch and per-rule alerts), then pass through `AlertManager.process_behavior_events()` cooldowns as a safety net. Browsing evidence is capped below the review threshold, so never raise that cap without staged-footage evidence. Wording is 'for staff review', never theft or intent.
 6. **No Silent Changes**: Whenever schemas, thresholds, or dependencies change, update `PROJECT_STATUS.md` and `TECHNICAL_DECISIONS.md`.
 7. **Type Annotations**: Use Python type hints throughout all modules. Validate dataclasses or Pydantic models for configuration.

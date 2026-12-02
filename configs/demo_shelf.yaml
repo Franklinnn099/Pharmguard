@@ -271,3 +271,23 @@ score:
     staff_cabinet_to_bag: 6.0
     drawer: 0.0
     transaction_abandoned: 0.0
+
+zone_tests:
+  # How zones are tested (TECHNICAL_DECISIONS section 27). CONTACT zones (shelf, cash_drawer, controlled_cabinet):
+  # wrist keypoints only. PRESENCE zones (counter, staff_area, exit): the person's foot point only. Never the box.
+  # A wrist counts for a contact zone only at or above this keypoint confidence.
+  contact_keypoint_min_conf: 0.35
+  # Ankles at or above this confidence give the foot point; otherwise the box bottom-centre.
+  foot_keypoint_min_conf: 0.35
+  # A wrist must stay inside a contact zone (shelf, cash drawer, cabinet) this long to count as contact. A hand flicking past a shelf is not a contact.
+  contact_min_sec: 0.5
+  # The foot point must stay inside a presence zone (counter, exit) this long to count as being there; also how long before 'zone entered / left' goes into the visit history.
+  presence_min_sec: 1.0
+  # Pass-through filter: while a person's foot point moves faster than this (body heights per second; walking is ~0.8-1.2, browsing < 0.3) and they have not dwelled, shelf contacts are ignored - someone walking past a shelf with a swinging arm is not touching it. 0 = off.
+  pass_through_speed: 0.5
+  # Dwell: slower than pass_through_speed for this long. A person who dwelled within the last this-many seconds is not filtered, even if they then move off quickly.
+  pass_through_dwell_sec: 1.0
+  # Draw each person's foot point and wrist points on the video and label every zone event with the point that triggered it (dashboard switch; for checking zone placement).
+  debug_overlay: false
+  # Zone editor warning: a contact zone (shelf, cash drawer, cabinet) covering more than this share of the picture is too large to judge hands reliably - split it or draw it tighter.
+  max_contact_zone_frac: 0.3

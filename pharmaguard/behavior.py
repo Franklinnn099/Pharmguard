@@ -73,6 +73,8 @@ class BehaviorEventType(str, Enum):
     SUSPICION_REVIEW = "SUSPICION_REVIEW"          # WARNING: staff should review
     SUSPICION_ALERT = "SUSPICION_ALERT"            # ALERT: alarm
     INCIDENT_CLOSED = "INCIDENT_CLOSED"
+    ZONE_ENTERED = "ZONE_ENTERED"                  # presence zone, by foot point (information only)
+    ZONE_LEFT = "ZONE_LEFT"
 
 
 LEVEL_NONE, LEVEL_REVIEW, LEVEL_ALERT = 0, 1, 2
@@ -94,6 +96,7 @@ class BehaviorEvent:
     reasons: List[str] = field(default_factory=list)
     incident_id: int = 0
     title: str = ""          # operator-facing title (pharmacy rules); empty = derived from the event type
+    trigger: str = ""        # which point triggered a zone event: "R wrist", "foot (ankles)" (debug overlay, §27)
 
 
 @dataclass
@@ -413,7 +416,7 @@ class PharmacyBehaviorAnalyzer:
         self._add(st, now, "contact", cfg.w_contact, True, f"{side} hand in {zone}", zone, side)
         events.append(BehaviorEvent(BehaviorEventType.SHELF_CONTACT, tid, zone, now,
                                     description=f"Person #{tid} {side} hand reached into {zone}.",
-                                    score=self.score(tid, now)))
+                                    score=self.score(tid, now), trigger=f"{side} wrist"))
         st.contact_times.append(now)
         while st.contact_times and now - st.contact_times[0] > cfg.repeated_contacts_window_sec:
             st.contact_times.popleft()

@@ -180,6 +180,37 @@ class SecurityAnnotator:
             cv2.putText(frame, f"ID #{tid} (occluded)", (x1 + 4, max(14, y1 + 14)),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 1, lineType=cv2.LINE_AA)
 
+    def draw_debug(self, frame: np.ndarray, tracking_result: TrackingResult,
+                   views: Optional[Callable[[int], object]], labels: Dict[int, List[str]]) -> np.ndarray:
+        """Zone debug overlay (§27): foot point (presence zones) as a cross with its source, wrist points (contact
+        zones) with keypoint confidence, and each person's recent zone events with the point that triggered them."""
+        font = cv2.FONT_HERSHEY_SIMPLEX
+        for tid, person in tracking_result.tracked_persons.items():
+            if person.frames_lost > 0:
+                continue
+            view = views(tid) if views else None
+            obs = getattr(view, "observation", None)
+            foot = getattr(obs, "foot", None)
+            if foot is not None:
+                fx, fy = int(foot[0]), int(min(foot[1], frame.shape[0] - 3))
+                cv2.drawMarker(frame, (fx, fy), (0, 255, 255), cv2.MARKER_CROSS, 16, 2, cv2.LINE_AA)
+                cv2.putText(frame, f"foot:{obs.foot_source}", (fx + 8, max(12, fy - 6)), font, 0.4, (0, 255, 255), 1,
+                            cv2.LINE_AA)
+            for hand in getattr(obs, "hands", []) or []:
+                if hand.point is None:
+                    continue
+                hx, hy = int(hand.point[0]), int(hand.point[1])
+                cv2.circle(frame, (hx, hy), 9, (255, 255, 0), 1, cv2.LINE_AA)
+                cv2.putText(frame, f"{hand.side} {hand.confidence:.2f}", (hx + 10, hy + 4), font, 0.38, (255, 255, 0), 1,
+                            cv2.LINE_AA)
+            x1, y1 = int(person.current_box[0]), int(person.current_box[1])
+            for k, text in enumerate(reversed(labels.get(tid, [])[-3:])):
+                y = max(14, y1 - 26 - 15 * k)
+                size = cv2.getTextSize(text, font, 0.42, 1)[0]
+                cv2.rectangle(frame, (x1, y - size[1] - 4), (x1 + size[0] + 6, y + 3), (20, 20, 20), -1)
+                cv2.putText(frame, text, (x1 + 3, y), font, 0.42, (0, 255, 255), 1, cv2.LINE_AA)
+        return frame
+
     def draw_alarm_border(self, frame: np.ndarray, alarm, frame_index: int) -> np.ndarray:
         """Flashing border in the video itself so the alarm is visible even if the panel is off-screen."""
         state = getattr(alarm, "state", "IDLE")

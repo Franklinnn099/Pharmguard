@@ -166,6 +166,7 @@ class PharmaGuardBridge:
         self._shared_objects = None
         self._shared_items = None
         self.objects_on = False
+        self.debug_on = False                     # zone debug overlay on every camera (dashboard switch)
         self.items_model = "off"
         self.items_show = "off"
         self.send_width = 640
@@ -252,6 +253,13 @@ class PharmaGuardBridge:
                     p.enable_object_scan(self._shared_items)
                 p.object_scan_on = on
 
+    def set_debug_overlay(self, on: bool) -> None:
+        """Dashboard switch: draw foot / wrist points and zone-event triggers on every camera's annotated view."""
+        with self._create_lock:
+            self.debug_on = bool(on)
+            for p in self._pipelines.values():
+                p.config.zone_tests.debug_overlay = self.debug_on
+
     def pipeline_for(self, camera_id: str):
         """Get (or lazily create) the camera's own pipeline."""
         p = self._pipelines.get(camera_id)
@@ -271,6 +279,7 @@ class PharmaGuardBridge:
                 if self._shared_objects is not None:
                     p.config.objects.enabled = True
                     p.object_detector = self._shared_objects
+                p.config.zone_tests.debug_overlay = self.debug_on
                 self._pipelines[camera_id] = p
                 logger.info("Created PharmaGuard pipeline for camera '%s'", camera_id)
         return p

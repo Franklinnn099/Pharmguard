@@ -281,7 +281,7 @@ def test_dashboard_tab_passes_camera_server_key(monkeypatch):
     assert "data-key" not in phone_cameras_html(None)
     monkeypatch.setenv("PG_ACCESS_KEY", 'k"<1')
     assert 'data-key="k&quot;&lt;1"' in phone_cameras_html(None)   # escaped into the attribute
-    assert PHONE_CAMERAS_HEAD.count("keyOf(root)") == 7   # status poll, MJPEG <img>, ack/reset, object switch, monitor/pair/zones links
+    assert PHONE_CAMERAS_HEAD.count("keyOf(root)") == 7   # status poll, MJPEG <img>, ack/reset, ON/OFF switches, monitor/pair/zones links
 
 
 # --------------------------------------------------------------------------- per-camera zone editor
@@ -521,7 +521,7 @@ def test_dashboard_switch_turns_object_scan_on_and_off_live(monkeypatch):
 def test_dashboard_tab_has_object_scan_switch():
     from pharmaguard.ui_phones import PHONE_CAMERAS_HEAD, phone_cameras_html
     assert "/api/objects" in PHONE_CAMERAS_HEAD and "objects_on" in PHONE_CAMERAS_HEAD
-    assert 'class="pg-objbtn"' in phone_cameras_html(None)
+    assert 'data-api="/api/objects"' in phone_cameras_html(None) and 'data-api="/api/debug"' in phone_cameras_html(None)
 
 
 def test_laptop_demo_defaults_scan_off_one_in_flight(monkeypatch):

@@ -1017,3 +1017,20 @@ same type and settings; phone editor via a stateless `POST /api/zones/split` (th
 Zones tab via "Split selected zone". Zone limit per camera raised 12 -> 24 so shelves can be split. Checked in Chrome
 on a throwaway server: a 45 % shelf is flagged, the counter is not and has no Split, Split 3 gives three 15 % sections
 and clears the warning.
+
+**Step 5: debug overlay** (`zone_tests.debug_overlay`, off by default). Switches: dashboard Live monitor checkbox
+(webcam pipeline) and the Phone cameras tab's "Zone debug: ON/OFF" (camera server `POST /api/debug`, every phone
+camera, new cameras inherit it; `/api/cameras` reports `debug_on`). Drawn on the server-annotated video (laptop view,
+phone `/view` MJPEG, monitor page; not on the phone's own screen, which draws its boxes itself): the foot point as a
+yellow cross labelled with its source (ankles / box), each wrist with its keypoint confidence, and each person's zone
+events from the last 3 s with the point that triggered them ("Shelf_A <- R wrist", "Counter <- foot (ankles)",
+"left Counter <- foot (box)"). Events carry it in a new `BehaviorEvent.trigger`; presence zones now also emit
+`ZONE_ENTERED` / `ZONE_LEFT` (information only), and the visit history shows the trigger too
+("shelf contact: Shelf_A [R wrist]", "zone entered: Door [foot (ankles)]"). Checked on a real photo (bus.jpg, real pose
+model): the person standing in the counter strip is labelled "Counter <- foot (ankles)"; hands held at the chest
+inside a shelf zone stay non-contact.
+
+**Unchanged:** the per-person score, points, thresholds and verdicts (§26). **Limits:** all accuracy tests are on
+scripted skeletons; the foot point falls back to the box bottom when ankles are hidden (behind a counter), so draw
+presence zones where feet or the box bottom actually appear; the pass-through speed (0.5 body heights/s) and the
+30 % zone-size warning are reasoned defaults, not yet calibrated on staged footage.

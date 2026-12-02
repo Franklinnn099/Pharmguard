@@ -15,11 +15,12 @@ import numpy as np
 import cv2
 import torch
 
-from pharmaguard.config import PharmaGuardConfig, DetectorConfig, ShelfZone
+from collections import deque
+from pharmaguard.config import PharmaGuardConfig, DetectorConfig, ShelfZone, zone_kind
 from pharmaguard.detector import BaseDetector, YOLODetector, DetectionResult, make_item_detector
 from pharmaguard.object_scan import AsyncObjectScanner, ScannedObject, visible
 from pharmaguard.tracker import ByteTrackerWrapper, TrackingResult, TrackedPerson
-from pharmaguard.behavior import PharmacyBehaviorAnalyzer, BehaviorEvent, PersonView
+from pharmaguard.behavior import PharmacyBehaviorAnalyzer, BehaviorEvent, BehaviorEventType, PersonView
 from pharmaguard.pharmacy import PharmacyRules
 from pharmaguard.scene import SceneMonitor
 from pharmaguard.person_score import PersonScoreEngine
@@ -90,6 +91,7 @@ class PharmaGuardPipeline:
             PersonScoreEngine(self.config.zones, self.config.score, self.config.zone_tests,
                               device=self.config.detector.device)
             if self.config.score.enabled else None)
+        self._debug_log: "deque[Tuple[float, int, str]]" = deque()   # debug overlay: (t, track id, label)
         self.knife_boxes: List[np.ndarray] = []
         self.knife_confs: List[float] = []
         self._knife_scan_t: Optional[float] = None
@@ -256,8 +258,12 @@ class PharmaGuardPipeline:
             tracking_result, w, ts, role=self.pharmacy.role,
             hands=lambda tid: getattr(self.behavior_analyzer.person_view(tid), "hands", []),
             knife_boxes=self.knife_boxes, knife_confs=self.knife_confs, knife_scan_t=self._knife_scan_t)
+        debug_events = list(behavior_events)          # before the score engine consumes the rule events
         if self.person_score is not None:
             behavior_events = self.person_score.update(tracking_result, frame_bgr, w, h, ts, behavior_events)
+            debug_events += [e for e in behavior_events if e.event_type in (BehaviorEventType.ZONE_ENTERED,
+                                                                            BehaviorEventType.ZONE_LEFT)]
+        self._note_debug(debug_events, ts)
         self._last_ts = ts
         t_beh_end = time.perf_counter()
         behavior_ms = (t_beh_end - t_beh_start) * 1000.0
@@ -303,6 +309,9 @@ class PharmaGuardPipeline:
             alert_count=len(self.alert_manager.alert_history),
             connection_status="LIVE"
         )
+        if self.config.zone_tests.debug_overlay:
+            annotated_bgr = self.annotator.draw_debug(annotated_bgr, tracking_result, self.person_view,
+                                                      self._debug_labels())
         # Alarm border last, so nothing (HUD bar) paints over it.
         annotated_bgr = self.annotator.draw_alarm_border(annotated_bgr, self.alarm.snapshot(), self.frame_counter)
         t_ann_end = time.perf_counter()
@@ -493,6 +502,27 @@ class PharmaGuardPipeline:
             self._mirror_async()
         if action != "ALARM_RAISED":  # raised alarms are already persisted as the alert record itself
             self.alert_manager.persist_record({"record": action, **details})
+
+    # Zone events shown by the debug overlay, with the point that triggered them (§27).
+    DEBUG_EVENTS = {"SHELF_CONTACT", "ZONE_ENTERED", "ZONE_LEFT", "CUSTOMER_HAND_IN_DRAWER", "CUSTOMER_HAND_IN_CABINET",
+                    "CUSTOMER_IN_STAFF_AREA", "TRANSACTION_PAYMENT"}
+
+    def _note_debug(self, events: List[BehaviorEvent], ts: float, keep_sec: float = 3.0) -> None:
+        kinds = {z.name: zone_kind(z.zone_type) for z in self.config.zones}
+        for e in events:
+            if e.tracker_id <= 0 or e.event_type.value not in self.DEBUG_EVENTS:
+                continue
+            trig = e.trigger or ("wrist" if kinds.get(e.zone_name) == "contact" else "foot")
+            verb = {"ZONE_LEFT": "left "}.get(e.event_type.value, "")
+            self._debug_log.append((ts, e.tracker_id, f"{verb}{e.zone_name} <- {trig}"))
+        while self._debug_log and ts - self._debug_log[0][0] > keep_sec:
+            self._debug_log.popleft()
+
+    def _debug_labels(self) -> Dict[int, List[str]]:
+        out: Dict[int, List[str]] = {}
+        for _, tid, text in self._debug_log:
+            out.setdefault(tid, []).append(text)
+        return out
 
     def set_zones(self, zones: List["ShelfZone"]) -> None:
         """Replace monitored zones on the running system (zone editor). Takes effect on the next frame."""

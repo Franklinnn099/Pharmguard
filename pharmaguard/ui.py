@@ -290,6 +290,9 @@ def create_pharmaguard_ui(
             {},
         )
 
+    def set_debug_overlay(on: bool) -> None:
+        pipeline.config.zone_tests.debug_overlay = bool(on)
+
     def update_thresholds(conf: float, alert_threshold: float):
         # Detector floor stays low so ByteTrack's low-confidence stage keeps occluded people;
         # the operator-facing threshold governs which detections can start/drive tracks.
@@ -390,6 +393,10 @@ def create_pharmaguard_ui(
                                     "<div id='pg-client-fps' style='font-size:20px;font-weight:600;font-family:Consolas,monospace'>0</div>"
                                 )
 
+                        debug_cb = gr.Checkbox(value=cfg.zone_tests.debug_overlay,
+                                               label="Zone debug overlay: foot point, wrists, and which point "
+                                                     "triggered each zone event (this camera)")
+
                         with gr.Accordion("Diagnostics: latency, track IDs, event timeline", open=False):
                             latency_val = gr.Textbox(value="-", label="Latency breakdown (measured)", interactive=False)
                             active_ids_val = gr.Textbox(value="None", label="Active Tracking IDs", interactive=False)
@@ -422,6 +429,7 @@ def create_pharmaguard_ui(
         panel_outputs = [status_val, tracked_val, active_ids_val, fps_val, latency_val, alerts_box, events_box]
 
         apply_btn.click(fn=update_thresholds, inputs=[conf_slider, dwell_slider], outputs=[cfg_status])
+        debug_cb.change(fn=set_debug_overlay, inputs=[debug_cb], outputs=None, api_name="debug_overlay")
         reset_btn.click(
             fn=on_reset_click,
             inputs=[],

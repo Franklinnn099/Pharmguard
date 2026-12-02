@@ -388,6 +388,7 @@ async def api_cameras() -> JSONResponse:
         })
     return JSONResponse({"detector": bridge.mode, "model": bridge.model_name, "server": base_url(),
                          "objects_on": bridge.objects_on, "objects_model": bridge.items_model,
+                         "debug_on": bridge.debug_on,
                          "cameras": out}, headers={"Cache-Control": "no-store"})
 
 
@@ -446,6 +447,17 @@ async def api_put_zones(camera_id: str, request: Request) -> JSONResponse:
     cam = sanitize_cam(camera_id)
     await run_in_threadpool(bridge.set_zones, cam, zones)
     return JSONResponse({"ok": True, **(await run_in_threadpool(bridge.get_zones, cam))})
+
+
+@app.post("/api/debug")
+async def api_debug(request: Request) -> JSONResponse:
+    """Dashboard switch for the zone debug overlay on every camera: body {"on": true|false}."""
+    try:
+        on = bool((await request.json()).get("on"))
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": "body must be JSON {\"on\": true|false}"}, status_code=400)
+    bridge.set_debug_overlay(on)
+    return JSONResponse({"ok": True, "debug_on": bridge.debug_on})
 
 
 @app.post("/api/zones/split")
