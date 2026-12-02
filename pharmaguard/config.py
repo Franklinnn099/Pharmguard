@@ -3,10 +3,14 @@ Configuration module for PharmaGuard.
 Defines typed schemas for detector, tracker, zones, alerts, and display settings.
 """
 
-from typing import List, Tuple, Optional, Dict, Any
+from typing import List, Tuple, Optional, Dict, Any, Literal, get_args
 from pydantic import BaseModel, Field
 import os
 import yaml
+
+# Pharmacy layout areas a zone can be. 'counter' = the customer side of the counter.
+ZoneType = Literal["shelf", "counter", "staff_area", "cash_drawer", "controlled_cabinet", "exit"]
+ZONE_TYPES: Tuple[str, ...] = get_args(ZoneType)
 
 
 class ShelfZone(BaseModel):
@@ -27,6 +31,12 @@ class ShelfZone(BaseModel):
     prolonged_presence_sec: float = Field(
         default=20.0, gt=0.0,
         description="Standing at this shelf longer than this adds weak (browsing-capped) evidence."
+    )
+    zone_type: ZoneType = Field(
+        default="shelf",
+        description="What this area is. Only 'shelf' zones take part in the shelf-contact / concealment rules; "
+                    "the others drive the pharmacy rules (roles, transactions, staff and customer rules). "
+                    "Zones saved before types existed have no type and load as 'shelf'."
     )
 
 

@@ -203,8 +203,10 @@ class PharmacyBehaviorAnalyzer:
         self._now = now
         cfg = self.config
         events: List[BehaviorEvent] = []
-        polys = zone_polygons_px(self.zones, frame_width, frame_height)
-        zones_by_name = {z.name: z for z in self.zones}
+        # Only shelves feed the contact / concealment rules: a hand on the counter or in the drawer is not browsing.
+        shelves = [z for z in self.zones if z.zone_type == "shelf"]
+        polys = zone_polygons_px(shelves, frame_width, frame_height)
+        zones_by_name = {z.name: z for z in shelves}
         activity = {z.name: "IDLE" for z in self.zones}
 
         for tid, person in tracking_result.tracked_persons.items():

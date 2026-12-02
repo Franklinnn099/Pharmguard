@@ -771,3 +771,16 @@ smaller").** Watch frames are now encoded separately from the sender's: downscal
 `bus.jpg` 640x480: sender frame 86.5 KB; watch 640 px 59.3 KB, **480 px 32.0 KB**, 320 px 16.6 KB. In Chrome on the local
 server (annotated frames): 63 / 34 / 18 KB per frame. The phone's own frames and the pipeline input are unchanged; the
 extra encode still runs only while someone watched in the last 5 s. Not yet measured over `gradio.live`.
+
+## 25. Pharmacy Rules (branch `feat/pharmacy-rules`, from 2026-12-02, owner request: real pharmacy layout)
+
+Built one step at a time; each step is committed only with its tests passing. Owner accepted all 13 design
+recommendations from the step 1 review (2026-12-02).
+
+**Step 2: zone types.** `ShelfZone.zone_type` is one of `shelf`, `counter` (customer side), `staff_area` (behind the
+counter), `cash_drawer`, `controlled_cabinet`, `exit`; default `shelf`, so zone files and YAML written before types
+existed load unchanged. Both editors assign it (phone `/zones/<cam>`: type picker, one colour per type; dashboard Zones
+tab: Zone type dropdown). The camera server's `validate_zones` keeps the type, rejects unknown ones, and allows 12 zones
+(was 8: two shelves plus the five other areas need 7). **Only `shelf` zones feed the existing shelf-contact /
+concealment engine** (`behavior.py`): a hand over the counter or in the drawer is not browsing evidence, and the counter
+must not turn a paid customer's bagging into "shelf -> bag". The other types are used by the pharmacy rules (next steps).

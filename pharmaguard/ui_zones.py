@@ -16,7 +16,7 @@ import gradio as gr
 import numpy as np
 import yaml
 
-from pharmaguard.config import ShelfZone
+from pharmaguard.config import ZONE_TYPES, ShelfZone
 
 DraftT = Dict[str, Any]          # {"points": [[x, y], ...] in pixels, "w": int, "h": int}
 ZoneDicts = List[Dict[str, Any]]  # ShelfZone.model_dump() list (JSON-friendly for gr.State)
@@ -62,7 +62,7 @@ def undo_point(draft: DraftT) -> DraftT:
 
 
 def draft_to_zone(draft: DraftT, name: str, prolonged_presence_sec: float,
-                  existing: ZoneDicts) -> Tuple[Optional[ShelfZone], str]:
+                  existing: ZoneDicts, zone_type: str = "shelf") -> Tuple[Optional[ShelfZone], str]:
     """Validate the draft and convert to a normalised ShelfZone. Returns (zone, error message)."""
     name = (name or "").strip()
     if not name:
@@ -77,7 +77,10 @@ def draft_to_zone(draft: DraftT, name: str, prolonged_presence_sec: float,
     if area < 0.002 * draft["w"] * draft["h"]:
         return None, "Zone is too small or the points are in a line - click wider corners."
     norm = [[round(float(x) / draft["w"], 4), round(float(y) / draft["h"], 4)] for x, y in pts]
-    return ShelfZone(name=name, polygon_normalized=norm, prolonged_presence_sec=prolonged_presence_sec), ""
+    if zone_type not in ZONE_TYPES:
+        return None, f"Unknown zone type '{zone_type}'."
+    return ShelfZone(name=name, polygon_normalized=norm, prolonged_presence_sec=prolonged_presence_sec,
+                     zone_type=zone_type), ""
 
 
 def render_preview(frame: np.ndarray, zones: ZoneDicts, draft: Optional[DraftT]) -> np.ndarray:
@@ -89,7 +92,7 @@ def render_preview(frame: np.ndarray, zones: ZoneDicts, draft: Optional[DraftT])
         pts = np.array([[p[0] * w, p[1] * h] for p in z["polygon_normalized"]], np.int32)
         cv2.fillPoly(overlay, [pts], (0, 160, 200))
         cv2.polylines(img, [pts], True, (0, 220, 255), 2, cv2.LINE_AA)
-        cv2.putText(img, z["name"], tuple(int(v) for v in pts[0] + [4, 18]), cv2.FONT_HERSHEY_SIMPLEX, 0.55,
+        cv2.putText(img, f"{z['name']} ({z.get('zone_type', 'shelf')})", tuple(int(v) for v in pts[0] + [4, 18]), cv2.FONT_HERSHEY_SIMPLEX, 0.55,
                     (0, 220, 255), 2, cv2.LINE_AA)
     cv2.addWeighted(overlay, 0.2, img, 0.8, 0, img)
     if draft and draft["points"]:
@@ -120,9 +123,9 @@ def save_zones_yaml(path: str, zones: ZoneDicts, base_dir: Optional[str] = None)
 def zones_summary(zones: ZoneDicts, live_names: List[str]) -> str:
     if not zones:
         return "_No zones in the working copy. Draw one and press **Add zone**._"
-    rows = ["| Zone | Corners | Presence (s) | Live now |", "|---|---|---|---|"]
+    rows = ["| Zone | Type | Corners | Presence (s) | Live now |", "|---|---|---|---|---|"]
     for z in zones:
-        rows.append(f"| {z['name']} | {len(z['polygon_normalized'])} | {z['prolonged_presence_sec']:.0f} | "
+        rows.append(f"| {z['name']} | {z.get('zone_type', 'shelf')} | {len(z['polygon_normalized'])} | {z['prolonged_presence_sec']:.0f} | "
                     f"{'yes' if z['name'] in live_names else 'no (press Apply)'} |")
     return "\n".join(rows)
 
@@ -158,6 +161,8 @@ def build_zones_tab(pipeline: Any, config_path: Optional[str]) -> None:
                 undo_btn = gr.Button("Undo point", size="sm")
                 clear_btn = gr.Button("Clear drawing", size="sm")
             name_box = gr.Textbox(label="Zone name", placeholder="e.g. Shelf_Painkillers")
+            type_dd = gr.Dropdown(choices=list(ZONE_TYPES), value="shelf", label="Zone type",
+                                  info="shelf = products; counter = customer side; staff_area = behind the counter")
             presence = gr.Number(value=20, label="Prolonged presence (s) - weak evidence only", precision=0)
             add_btn = gr.Button("Add zone", size="sm")
             delete_dd = gr.Dropdown(choices=[z["name"] for z in initial_zones], label="Delete zone", value=None)
@@ -193,8 +198,8 @@ def build_zones_tab(pipeline: Any, config_path: Optional[str]) -> None:
         draft = new_draft(frame)
         return draft, redraw(frame, zones, draft)
 
-    def on_add(frame, zones, draft, name, presence_s):
-        zone, err = draft_to_zone(draft, name, float(presence_s or 20), zones)
+    def on_add(frame, zones, draft, name, presence_s, zone_type="shelf"):
+        zone, err = draft_to_zone(draft, name, float(presence_s or 20), zones, zone_type or "shelf")
         if zone is None:
             return zones, draft, redraw(frame, zones, draft), f"⚠️ {err}", gr.skip(), gr.skip()
         zones = zones + [zone.model_dump()]
@@ -230,7 +235,7 @@ def build_zones_tab(pipeline: Any, config_path: Optional[str]) -> None:
     canvas.select(on_click, [frame_state, zones_state, draft_state], [draft_state, canvas, status])
     undo_btn.click(on_undo, [frame_state, zones_state, draft_state], [draft_state, canvas])
     clear_btn.click(on_clear, [frame_state, zones_state], [draft_state, canvas])
-    add_btn.click(on_add, [frame_state, zones_state, draft_state, name_box, presence],
+    add_btn.click(on_add, [frame_state, zones_state, draft_state, name_box, presence, type_dd],
                   [zones_state, draft_state, canvas, status, delete_dd, summary])
     delete_btn.click(on_delete, [frame_state, zones_state, draft_state, delete_dd],
                      [zones_state, canvas, status, delete_dd, summary])

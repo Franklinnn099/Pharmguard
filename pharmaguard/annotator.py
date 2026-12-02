@@ -11,6 +11,10 @@ import cv2
 from pharmaguard.config import DisplayConfig, ShelfZone
 from pharmaguard.tracker import TrackingResult, TrackedPerson
 
+# BGR colours for non-shelf zone types (same hues as the phone zone editor).
+TYPE_COLORS = {"counter": (53, 230, 163), "staff_area": (252, 132, 192), "cash_drawer": (36, 191, 251),
+               "controlled_cabinet": (113, 113, 248), "exit": (182, 114, 244)}
+
 
 class SecurityAnnotator:
     """Renders professional pharmacy monitoring overlays on video frames."""
@@ -43,13 +47,16 @@ class SecurityAnnotator:
             if isinstance(state, bool):
                 state = "CONTACT" if state else "IDLE"
             fill_color, border_color = styles.get(state, styles["IDLE"])
+            ztype = getattr(zone, "zone_type", "shelf")
+            if ztype != "shelf":   # non-shelf areas: fixed colour per type, no shelf-contact states
+                fill_color = border_color = TYPE_COLORS.get(ztype, border_color)
 
             cv2.fillPoly(overlay, [pts], fill_color)
             cv2.polylines(frame, [pts], isClosed=True, color=border_color, thickness=2, lineType=cv2.LINE_AA)
 
             top_pt = pts[0]
             label = {"CONTACT": "HAND CONTACT", "PRESENCE": "PERSON AT SHELF", "IDLE": "CLEAR"}.get(state, state)
-            status_text = f"ZONE: {zone.name} [{label}]"
+            status_text = f"ZONE: {zone.name} [{label}]" if ztype == "shelf" else f"{ztype.upper()}: {zone.name}"
             text_size = cv2.getTextSize(status_text, cv2.FONT_HERSHEY_SIMPLEX, 0.45, 1)[0]
             badge_x = max(10, min(w - text_size[0] - 14, top_pt[0]))
             badge_y = max(40, top_pt[1] - 8)

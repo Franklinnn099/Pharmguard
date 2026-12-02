@@ -302,7 +302,7 @@ def test_zone_validation_rules(monkeypatch):
         ([{"name": "a", "polygon_normalized": [[0.1, 0.1], [0.5, 0.5], [0.9, 0.9]]}], "too small"),
         ([{"name": "a", "polygon_normalized": box}, {"name": "a", "polygon_normalized": box}], "two zones"),
         ([{"name": "a", "polygon_normalized": [[0, "x"], [1, 0], [1, 1]]}], "invalid corner"),
-        ([{"name": f"z{i}", "polygon_normalized": box} for i in range(9)], "at most"),
+        ([{"name": f"z{i}", "polygon_normalized": box} for i in range(13)], "at most"),
     ]
     for raw, msg in bad:
         assert msg in pg_bridge.validate_zones(raw)[1], raw

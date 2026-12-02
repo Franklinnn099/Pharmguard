@@ -30,6 +30,7 @@ logger = logging.getLogger("pharmguard-camera.bridge")
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+from pharmaguard.config import ZONE_TYPES  # noqa: E402 - pydantic/yaml only, no model load
 
 Detection = Dict[str, Any]   # {x1, y1, x2, y2, label, conf, alert, ...}; coordinates normalized to [0, 1]
 
@@ -63,7 +64,7 @@ class CameraStats:
 # One JSON file per camera: zones/<camera_id>.json. PG_ZONES_DIR moves them (e.g. to Google Drive on Colab).
 ZONES_DIR = Path(os.environ.get("PG_ZONES_DIR") or Path(__file__).resolve().parent / "zones")
 NO_ZONES_TEXT = "NO SHELF ZONE - draw zones first (no alerts until then)"
-MAX_ZONES = 8
+MAX_ZONES = 12             # a pharmacy layout: shelves + counter, staff area, drawer, cabinet, exit
 MAX_POINTS = 24
 MIN_AREA = 0.002            # fraction of the image; same floor as the dashboard's zone editor
 
@@ -95,6 +96,10 @@ def validate_zones(raw: Any) -> "tuple[List[Dict[str, Any]], str]":
         if area < MIN_AREA:
             return [], f"zone '{name}' is too small or its corners are in a line"
         entry: Dict[str, Any] = {"name": name, "polygon_normalized": poly}
+        ztype = z.get("zone_type", "shelf")    # files saved before zone types have none: they were all shelves
+        if ztype not in ZONE_TYPES:
+            return [], f"zone '{name}' has unknown type '{ztype}' (use one of: {', '.join(ZONE_TYPES)})"
+        entry["zone_type"] = ztype
         if "prolonged_presence_sec" in z:
             try:
                 entry["prolonged_presence_sec"] = max(1.0, float(z["prolonged_presence_sec"]))

@@ -210,6 +210,7 @@ def test_zone_tab_handlers_add_apply_save(tmp_path, monkeypatch):
         draft, canvas, _ = fns["on_click"](frame, [], draft, Sel([x, y]))
     zones, draft, canvas, status, _, _ = fns["on_add"](frame, [], draft, "Counter_Shelf", 25)
     assert [z["name"] for z in zones] == ["Counter_Shelf"] and draft["points"] == []
+    assert zones[0]["zone_type"] == "shelf"
     status, _ = fns["on_apply"]([])
     assert "Refusing" in status and pipeline.config.zones[0].name == "Prescription_Shelf_A"
     status, _ = fns["on_apply"](zones)
@@ -218,3 +219,6 @@ def test_zone_tab_handlers_add_apply_save(tmp_path, monkeypatch):
     assert "Saved 1 zone" in fns["on_save"](zones, "staged.yaml")
     assert "Save failed" in fns["on_save"](zones, "../../outside.txt")
     assert PharmaGuardConfig.load_from_yaml(str(tmp_path / "staged.yaml")).zones[0].name == "Counter_Shelf"
+    till = [dict(zones[0], name="Till", zone_type="cash_drawer")]
+    assert "Saved 1 zone" in fns["on_save"](till, "typed.yaml")
+    assert PharmaGuardConfig.load_from_yaml(str(tmp_path / "typed.yaml")).zones[0].zone_type == "cash_drawer"
