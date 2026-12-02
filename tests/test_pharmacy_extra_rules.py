@@ -245,7 +245,8 @@ def test_counter_visit_resets_repeated_touches():
 
 @pytest.mark.parametrize("fps", (5.0, 9.0, 15.0))
 def test_crouching_at_a_shelf_is_review(fps):
-    s = run_scene([Actor(2, 170, [Seg(1.0), Seg(3.0, crouch=True), Seg(1.0)])], LAYOUT, fps=fps)
+    s = run_scene([Actor(2, 170, [Seg(1.0), Seg(3.0, crouch=True), Seg(1.0)])], LAYOUT, fps=fps,
+                  pharmacy=PharmacyConfig(crouching="REVIEW"))
     ev = fired(s.events, E.CROUCHING_AT_SHELF)
     assert [e.severity for e in ev] == ["WARNING"] and "crouched low at Shelf_A" in ev[0].reasons[0]
 
@@ -256,7 +257,7 @@ def test_crouching_at_a_shelf_is_review(fps):
     ([Seg(1.0), Seg(3.0, crouch=True), Seg(1.0)], [COUNTER, STAFF_AREA]),     # crouching, but not at a shelf
 ])
 def test_no_crouching_review(script, zones):
-    s = run_scene([Actor(2, 170, script)], zones)
+    s = run_scene([Actor(2, 170, script)], zones, pharmacy=PharmacyConfig(crouching="REVIEW"))
     assert not fired(s.events, E.CROUCHING_AT_SHELF)
 
 
@@ -322,3 +323,51 @@ def test_person_leaving_a_plain_scene_is_not_a_blurred_lens():
         cv2.line(person, (x, 60), (x + 40, 460), (230, 230, 230), 3)     # lots of sharp edges
     assert watch([(25.0, person), (10.0, wall)]) == []
     assert len(watch([(25.0, person), (10.0, cv2.GaussianBlur(person, (41, 41), 0))])) == 1   # a real smear still is
+
+
+def test_crouching_is_off_by_default_because_sitting_looks_the_same():
+    """Owner run 2026-12-02: someone sitting down was flagged as crouching."""
+    s = run_scene([Actor(2, 170, [Seg(1.0), Seg(5.0, crouch=True), Seg(1.0)])], LAYOUT)
+    assert PharmacyConfig().crouching == "off" and not fired(s.events, E.CROUCHING_AT_SHELF)
+
+
+def test_person_close_to_the_camera_is_not_camera_moved():
+    """Owner run 2026-12-02: a person near the phone raised 'pointed elsewhere'. Their area is left out."""
+    close = textured(seed=7).copy()
+    close[:, :160] = BASE[:, :160]                              # 75% of the picture hidden by a person close up
+    box = np.array([160, 0, 640, 480], np.float32)
+    mon, events = SceneMonitor(FAST_SETTLE), []
+    for i in range(90):                                         # 10 s at 9 fps: 3 s normal, then the person
+        t = i / 9
+        img, people = (BASE, []) if t < 3 else (close, [box])
+        events += mon.check_frame(img, t, people=people)
+    assert fired(events, E.CAMERA_TAMPERING) == []
+
+
+def test_camera_moved_is_still_caught_with_a_person_in_one_corner():
+    moved = np.roll(BASE, 120, axis=1)
+    corner = np.array([0, 0, 120, 160], np.float32)
+    mon, events = SceneMonitor(FAST_SETTLE), []
+    for i in range(90):
+        t = i / 9
+        events += mon.check_frame(BASE if t < 3 else moved, t, people=[] if t < 3 else [corner])
+    assert len(fired(events, E.CAMERA_TAMPERING)) == 1
+
+
+def test_reference_is_not_taken_while_someone_is_in_view():
+    mon = SceneMonitor(FAST_SETTLE)
+    box = [np.array([100, 0, 300, 480], np.float32)]
+    for i in range(17):                                         # 1.9 s: settle (1 s) + under one more settle
+        mon.check_frame(BASE, i / 9, people=box)
+    assert mon._ref is None                                     # still waiting for a view without people
+    mon.check_frame(BASE, 31 / 9)
+    assert mon._ref is not None
+
+
+def test_covered_lens_is_caught_even_when_someone_never_leaves_the_view():
+    box = [np.array([100, 0, 300, 480], np.float32)]
+    mon, events = SceneMonitor(FAST_SETTLE), []
+    for i in range(60):
+        t = i / 9
+        events += mon.check_frame(BASE if t < 2 else np.zeros_like(BASE), t, people=box)
+    assert len(fired(events, E.CAMERA_TAMPERING)) == 1 and "dark" in fired(events, E.CAMERA_TAMPERING)[0].reasons[0]

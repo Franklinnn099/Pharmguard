@@ -239,7 +239,8 @@ class PharmaGuardPipeline:
             tracking_result, frame_width=w, frame_height=h, timestamp=ts, bag_boxes=self.bag_boxes)
         behavior_events += self.pharmacy.update(tracking_result, w, h, ts, analyzer=self.behavior_analyzer,
                                                 behavior_events=behavior_events, bag_boxes=self.bag_boxes)
-        behavior_events += self.scene.check_frame(frame_bgr, ts)
+        behavior_events += self.scene.check_frame(
+            frame_bgr, ts, people=[p.current_box for p in tracking_result.tracked_persons.values()])
         behavior_events += self.scene.update(
             tracking_result, w, ts, role=self.pharmacy.role,
             hands=lambda tid: getattr(self.behavior_analyzer.person_view(tid), "hands", []),

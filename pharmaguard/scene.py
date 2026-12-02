@@ -85,8 +85,11 @@ class SceneMonitor:
             description=f"{'ALARM' if alarm else 'For staff review'}: {reason}."))
 
     # ------------------------------------------------------------------ tampering
-    def check_frame(self, frame_bgr: np.ndarray, now: float) -> List[BehaviorEvent]:
-        """Tampering check on the raw frame, at most every ``tamper_check_sec``."""
+    def check_frame(self, frame_bgr: np.ndarray, now: float,
+                    people: Sequence[np.ndarray] = ()) -> List[BehaviorEvent]:
+        """Tampering check on the raw frame, at most every ``tamper_check_sec``. ``people`` = detected person boxes
+        (pixels): those areas are filled from the reference before comparing, so someone standing close to the camera
+        is not 'camera moved' (owner run 2026-12-02: a person near the phone raised 'pointed elsewhere')."""
         cfg = self.config
         events: List[BehaviorEvent] = []
         if cfg.tampering == "off":
@@ -101,18 +104,39 @@ class SceneMonitor:
         grey = cv2.cvtColor(cv2.resize(frame_bgr, SMALL, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
         grey = grey.astype(np.float32)
         if self._ref is None:
-            self._ref = grey
+            # Prefer a reference without people in it; if someone never leaves, take it anyway after another settle.
+            if not people or now >= self._paused_until + cfg.tamper_settle_sec:
+                self._ref = grey
+            else:
+                kind = self._absolute_problem(grey)    # dark / blank need no reference
+                return self._hold(kind, now, events)
             return events
-        kind = self._tamper_problem(grey)
+        raw = grey
+        mask = self._people_mask(people, frame_bgr.shape[1], frame_bgr.shape[0])
+        if mask.any():
+            grey = np.where(mask, self._ref, grey)
+        kind = self._tamper_problem(raw, grey, visible=1.0 - float(mask.mean()))
         if kind is None:   # adapt only while the view looks normal, so a covered lens never becomes the reference
             a = min(1.0, cfg.tamper_check_sec / cfg.tamper_adapt_sec)
             self._ref = cv2.addWeighted(self._ref, 1.0 - a, grey, a, 0.0)
+        return self._hold(kind, now, events)
+
+    def _hold(self, kind: Optional[str], now: float, events: List[BehaviorEvent]) -> List[BehaviorEvent]:
+        cfg = self.config
         if kind is not None:
             self._tamper_kind = kind
         if self._tamper.update(kind is not None, now, cfg.tamper_hold_sec) == "enter":
             self._fire(("tamper",), E.CAMERA_TAMPERING, cfg.tampering, 0, "camera", now,
                        f"The camera picture has been {self._tamper_kind} for {cfg.tamper_hold_sec:.0f}s", events)
         return events
+
+    def _absolute_problem(self, raw: np.ndarray) -> Optional[str]:
+        mean, std = float(raw.mean()), float(raw.std())
+        if mean < self.config.dark_mean:
+            return "dark (lens covered or lights off)"
+        if std < self.config.covered_std:
+            return "almost blank (lens covered)"
+        return None
 
     def _blurred(self, grey: np.ndarray, cell: int = 20, min_detail: float = 20.0) -> bool:
         cfg = self.config
@@ -129,13 +153,27 @@ class SceneMonitor:
                 lost.append(float(lap_cur[y:y + cell, x:x + cell].var()) < cfg.blur_ratio * detail)
         return len(lost) >= 4 and sum(lost) >= cfg.blur_cells_frac * len(lost)
 
-    def _tamper_problem(self, grey: np.ndarray) -> Optional[str]:
+    @staticmethod
+    def _people_mask(people: Sequence[np.ndarray], w: int, h: int) -> np.ndarray:
+        mask = np.zeros((SMALL[1], SMALL[0]), bool)
+        sx, sy = SMALL[0] / float(w), SMALL[1] / float(h)
+        for b in people:
+            bw, bh = (b[2] - b[0]) * 0.1, (b[3] - b[1]) * 0.1      # 10% margin: arms and hair outside the box
+            x1, y1 = max(0, int((b[0] - bw) * sx)), max(0, int((b[1] - bh) * sy))
+            x2, y2 = min(SMALL[0], int(np.ceil((b[2] + bw) * sx))), min(SMALL[1], int(np.ceil((b[3] + bh) * sy)))
+            mask[y1:y2, x1:x2] = True
+        return mask
+
+    def _tamper_problem(self, raw: np.ndarray, grey: np.ndarray, visible: float = 1.0) -> Optional[str]:
+        """``raw`` = the picture as seen (dark / blank: a hand over the lens is not a detected person);
+        ``grey`` = the picture with people replaced by the reference (blur / moved). ``visible`` = share not hidden
+        by people; below ``tamper_min_visible`` the blur and moved checks wait (cannot tell)."""
         cfg = self.config
-        mean, std = float(grey.mean()), float(grey.std())
-        if mean < cfg.dark_mean:
-            return "dark (lens covered or lights off)"
-        if std < cfg.covered_std:
-            return "almost blank (lens covered)"
+        absolute = self._absolute_problem(raw)
+        if absolute:
+            return absolute
+        if visible < cfg.tamper_min_visible:
+            return None
         if self._blurred(grey):
             return "much less sharp than when it was set up (lens smeared or out of focus)"
         win = cv2.createHanningWindow(SMALL, cv2.CV_32F)

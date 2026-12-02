@@ -149,9 +149,10 @@ pharmacy:
   repeat_touches: 3
   # Window for the repeated touches (2 min).
   repeat_window_sec: 120.0
-  # A customer at a shelf with the hips dropped close to the knees for crouch_sec. Needs the knees in view (a camera
-  # at counter height often cuts people off at the waist).
-  crouching: REVIEW
+  # A customer at a shelf with the hips dropped close to the knees for crouch_sec. OFF by default: from the camera,
+  # SITTING DOWN looks the same (owner run 2026-12-02: a person sitting down was flagged). Needs the knees in view.
+  # Turn on only where nobody sits near the shelves.
+  crouching: "off"
   # Crouching = knee-to-hip height under this many torso lengths (standing ~0.6).
   crouch_knee_hip_torso: 0.3
   # How long the crouch must last.
@@ -172,6 +173,9 @@ scene:
   # After start-up and after zones are saved, tampering checks pause this long, then the current view becomes the
   # reference (owner decision 11: redrawing zones must not alarm).
   tamper_settle_sec: 10.0
+  # People in view are left out of the blur / moved checks (someone close to the camera is not 'camera moved'). If
+  # people hide more than 70% of the picture, those checks wait.
+  tamper_min_visible: 0.3
   # The reference view slowly follows the scene (about this memory) while it looks normal, so people coming and
   # going and slow light changes are not 'tampering'.
   tamper_adapt_sec: 30.0

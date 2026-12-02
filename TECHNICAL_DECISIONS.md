@@ -885,3 +885,13 @@ must lose detail; a smeared lens blurs all of them).
 **Found, not changed (owner: keep grab-and-conceal as it is):** the concealment rule treats any bag overlapping a
 person as theirs, so another customer's bag passing right over someone's hand within 3 s of their shelf contact counts
 as "hand to bag".
+
+**Owner run 2026-12-02 (iPhone, first real use): two false alarms, fixed.** (1) "Crouching at shelf" fired when a
+person **sat down** (the old phone zone `Shelf_2` covers ~95% of the picture, so everyone is "at a shelf", and sitting
+drops the hips to the knees just like crouching): `crouching` is now **off** by default. (2) "Camera pointed
+elsewhere" fired, most likely with someone close to the phone: tampering now **leaves detected people out** (their
+boxes, +10%, are filled from the reference before the blur / moved checks; if people hide > 70% of the picture those
+checks wait, `tamper_min_visible`), the reference is taken from a view without people (or after one more settle period
+if someone never leaves), and dark / blank are checked without needing a reference.
+`test_fast_stream.py::test_live_server_watch_requires_login_and_shows_the_phone_stream` failed once in a full run under
+load and passed alone with and without this change (timing-sensitive live-server test).

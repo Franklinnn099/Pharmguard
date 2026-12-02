@@ -374,9 +374,10 @@ class PharmacyConfig(BaseModel):
                     "project only allows after staged footage shows it is needed.")
     repeat_touches: int = Field(default=3, ge=2, description="Shelf touches that count as repeated.")
     repeat_window_sec: float = Field(default=120.0, gt=0.0, description="Window for the repeated touches (2 min).")
-    crouching: RuleLevel = Field(default="REVIEW",
-        description="A customer at a shelf with the hips dropped close to the knees for crouch_sec. Needs the knees "
-                    "in view (a camera at counter height often cuts people off at the waist).")
+    crouching: RuleLevel = Field(default="off",
+        description="A customer at a shelf with the hips dropped close to the knees for crouch_sec. OFF by default: "
+                    "from the camera, SITTING DOWN looks the same (owner run 2026-12-02: a person sitting down was "
+                    "flagged). Needs the knees in view. Turn on only where nobody sits near the shelves.")
     crouch_knee_hip_torso: float = Field(default=0.30, gt=0.0,
         description="Crouching = knee-to-hip height under this many torso lengths (standing ~0.6).")
     crouch_sec: float = Field(default=2.0, ge=0.0, description="How long the crouch must last.")
@@ -396,6 +397,9 @@ class SceneConfig(BaseModel):
     tamper_settle_sec: float = Field(default=10.0, ge=0.0,
         description="After start-up and after zones are saved, tampering checks pause this long, then the current "
                     "view becomes the reference (owner decision 11: redrawing zones must not alarm).")
+    tamper_min_visible: float = Field(default=0.30, gt=0.0, le=1.0,
+        description="People in view are left out of the blur / moved checks (someone close to the camera is not "
+                    "'camera moved'). If people hide more than 70% of the picture, those checks wait.")
     tamper_adapt_sec: float = Field(default=30.0, gt=0.0,
         description="The reference view slowly follows the scene (about this memory) while it looks normal, so "
                     "people coming and going and slow light changes are not 'tampering'.")
