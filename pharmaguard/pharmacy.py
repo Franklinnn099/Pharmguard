@@ -30,6 +30,9 @@ Staff rules
   * controlled cabinet -> bag / pocket within ``staff_conceal_window_sec``
   * handover with no drawer step afterwards (possible sweethearting; off by default: card payments)
   A rule can fire again for the same person after ``rule_rearm_sec`` (staff are in view all day).
+Area rules (whole view, reported as person #0 = "camera")
+  * customers in view but nobody in the staff area; a bag in the staff area; too many people in the staff area
+More customer rules: repeated touches of the same shelf with no counter visit (off by default); crouching at a shelf.
   Rule events go straight to the alert manager at their level; they are not added to the suspicion score, so two
   REVIEW-level rules never add up to an ALARM. Wording is for staff review: never theft or intent.
 
@@ -43,7 +46,7 @@ import numpy as np
 
 from pharmaguard.behavior import BehaviorEvent, BehaviorEventType as E, PharmacyBehaviorAnalyzer
 from pharmaguard.config import PharmacyConfig, ShelfZone
-from pharmaguard.interaction import box_overlap_fraction_with_polygon, point_in_polygon
+from pharmaguard.interaction import bags_for_person, box_overlap_fraction_with_polygon, point_in_polygon
 from pharmaguard.tracker import TrackingResult
 
 ROLE_PENDING, ROLE_CUSTOMER, ROLE_STAFF = "pending", "customer", "staff"
@@ -62,10 +65,20 @@ RULE_TITLES = {
     E.STAFF_CABINET_TO_BAG: "STAFF HAND: CONTROLLED CABINET TO BAG",
     E.STAFF_CABINET_TO_POCKET: "STAFF HAND: CONTROLLED CABINET TO POCKET",
     E.HANDOVER_WITHOUT_DRAWER: "HANDOVER WITH NO CASH DRAWER STEP",
+    E.NO_STAFF_PRESENT: "NO STAFF BEHIND THE COUNTER",
+    E.BAG_IN_STAFF_AREA: "BAG IN STAFF AREA",
+    E.STAFF_AREA_CROWDED: "TOO MANY PEOPLE IN STAFF AREA",
+    E.REPEATED_SHELF_TOUCHES: "REPEATED SHELF TOUCHES",
+    E.CROUCHING_AT_SHELF: "CROUCHING AT SHELF",
 }
 SALE_STAGES = (HANDOVER, PAYMENT, CHANGE)
 
 Point = Tuple[float, float]
+
+
+def bags_for_person_any(bag: np.ndarray, person_boxes: Sequence[np.ndarray]) -> bool:
+    """True if the bag overlaps any of these people (same test the concealment rule uses for 'their' bag)."""
+    return any(bags_for_person(p, [bag]) for p in person_boxes)
 
 
 @dataclass
@@ -125,6 +138,13 @@ class TrackState:
     last_cabinet: Optional[Tuple[float, str]] = None         # (hand left at, cabinet)
     hand_in_bag: Held = field(default_factory=Held)
     hand_in_pocket: Held = field(default_factory=Held)
+    # 7b customer rules
+    touches: Dict[str, List[float]] = field(default_factory=dict)   # shelf -> contact times since the counter
+    crouch: Held = field(default_factory=Held)
+    # 7b area rules (only used on the camera-wide state)
+    no_staff: Held = field(default_factory=Held)
+    crowded: Held = field(default_factory=Held)
+    bag_in_staff: Held = field(default_factory=Held)
 
 
 class PharmacyRules:
@@ -134,9 +154,16 @@ class PharmacyRules:
         self.zones = zones
         self.config = config or PharmacyConfig()
         self.tracks: Dict[int, TrackState] = {}
+        self.area = TrackState()                 # camera-wide rules (no staff, crowded, bag in staff area)
 
     def reset(self) -> None:
         self.tracks.clear()
+        self.area = TrackState()
+
+    def bag_scan_interval(self) -> Optional[float]:
+        """How often the bag detector must run regardless of hand activity (bag-in-staff-area rule), or None."""
+        has_area = any(z.zone_type == "staff_area" for z in self.zones)
+        return self.config.bag_scan_sec if has_area and self.config.bag_in_staff_area != "off" else None
 
     # ------------------------------------------------------------------ views
     def role(self, tid: int) -> str:
@@ -229,6 +256,7 @@ class PharmacyRules:
                 obs = view.observation if view else None
                 self._customer_rules(tid, tr, person.current_box, wrists[tid], obs, in_staff_area[tid],
                                      staff_polys, drawer_polys, cabinet_polys, exit_polys, now, events)
+                self._more_customer_rules(tid, tr, person.keypoints, obs, now, events)
             tr.last_t = now
 
         staff_ids = [t for t in wrists if self.tracks[t].role == ROLE_STAFF and in_staff_area.get(t)]
@@ -256,6 +284,7 @@ class PharmacyRules:
             if st.hand_on_counter.update(on_counter is not None, now, cfg.wrist_debounce_sec) == "enter":
                 self._on_counter_return(sid, now, events)
         self._expire(now, events)
+        self._area_rules(tracking_result, in_staff_area, staff_polys, bag_boxes, now, events)
 
         for tid in tracking_result.lost_ids:
             tr = self.tracks.pop(tid, None)
@@ -340,6 +369,61 @@ class PharmacyRules:
                    f"Staff #{t.staff} handed something to customer #{cid} over {t.zone} and did not go to the cash "
                    f"drawer within {self.config.payment_window_sec:.0f}s", events)
 
+    # ------------------------------------------------------------------ 7b: area rules and more customer rules
+    def _area_rules(self, tracking_result, in_staff_area, staff_polys, bag_boxes, now, events) -> None:
+        if not staff_polys:
+            return
+        cfg, area = self.config, self.area
+        seen = [t for t, p in tracking_result.tracked_persons.items() if p.frames_lost == 0]
+        customers = [t for t in seen if self.tracks[t].role == ROLE_CUSTOMER]
+        inside = [t for t in seen if in_staff_area.get(t)]
+        staff_in = [t for t in inside if self.tracks[t].role == ROLE_STAFF]
+        name = staff_polys[0][0]
+        if area.no_staff.update(bool(customers) and not staff_in, now, cfg.no_staff_sec) == "enter":
+            self._fire(0, area, E.NO_STAFF_PRESENT, cfg.no_staff_present, name, now,
+                       f"{len(customers)} customer(s) in view and nobody in {name} for "
+                       f"{cfg.no_staff_sec:.0f}s", events)
+        crowded = len(inside) > cfg.max_people_in_staff_area
+        if area.crowded.update(crowded, now, cfg.crowded_sec) == "enter":
+            self._fire(0, area, E.STAFF_AREA_CROWDED, cfg.staff_area_crowded, name, now,
+                       f"{len(inside)} people in {name} (allowed: {cfg.max_people_in_staff_area})", events)
+        # A bag carried by a customer at the counter hangs over the staff area in the picture: only bags NOT on a
+        # customer count (left behind the counter, or carried there by staff).
+        customer_boxes = [tracking_result.tracked_persons[t].current_box for t in customers]
+        bag_zone = None
+        for b in bag_boxes:
+            if bags_for_person_any(b, customer_boxes):
+                continue
+            bag_zone = bag_zone or self._point_in(((b[0] + b[2]) / 2, (b[1] + b[3]) / 2), staff_polys)
+        if area.bag_in_staff.update(bag_zone is not None, now, cfg.bag_in_staff_sec) == "enter":
+            self._fire(0, area, E.BAG_IN_STAFF_AREA, cfg.bag_in_staff_area, bag_zone, now,
+                       f"A handbag/backpack has been in {bag_zone} for {cfg.bag_in_staff_sec:.0f}s", events)
+
+    def _more_customer_rules(self, tid, tr, kps, obs, now, events) -> None:
+        cfg = self.config
+        if tr.at_counter.on:
+            tr.touches.clear()                             # a counter visit resets the repeated-touch count
+        for shelf, times in tr.touches.items():
+            times[:] = [t for t in times if now - t <= cfg.repeat_window_sec]
+            if len(times) >= cfg.repeat_touches:
+                self._fire(tid, tr, E.REPEATED_SHELF_TOUCHES, cfg.repeated_shelf_touches, shelf, now,
+                           f"Customer #{tid} touched {shelf} {len(times)} times in {cfg.repeat_window_sec / 60:.0f} "
+                           f"min without going to the counter", events)
+                times.clear()
+        crouched = bool(obs is not None and obs.near_zones and self._crouched(kps))
+        if tr.crouch.update(crouched, now, cfg.crouch_sec) == "enter":
+            self._fire(tid, tr, E.CROUCHING_AT_SHELF, cfg.crouching, obs.near_zones[0], now,
+                       f"Customer #{tid} crouched low at {obs.near_zones[0]} for {cfg.crouch_sec:.0f}s or more",
+                       events)
+
+    def _crouched(self, kps, min_conf: float = 0.35) -> bool:
+        """Hips dropped close to the knees: knee-to-hip height under crouch_knee_hip_torso torso lengths."""
+        if kps is None or min(kps[i][2] for i in (5, 6, 11, 12, 13, 14)) < min_conf:
+            return False                                   # knees or hips not visible: unknown, never crouching
+        shoulder_y, hip_y, knee_y = kps[[5, 6], 1].mean(), kps[[11, 12], 1].mean(), kps[[13, 14], 1].mean()
+        torso = hip_y - shoulder_y
+        return torso > 1.0 and (knee_y - hip_y) < self.config.crouch_knee_hip_torso * torso
+
     # ------------------------------------------------------------------ customer rules
     def _note_shelf_events(self, behavior_events: Sequence[BehaviorEvent]) -> None:
         for e in behavior_events:
@@ -348,6 +432,7 @@ class PharmacyRules:
                 continue
             if e.event_type == E.SHELF_CONTACT:
                 tr.last_shelf = (e.timestamp, e.zone_name)
+                tr.touches.setdefault(e.zone_name, []).append(e.timestamp)
             elif e.event_type in (E.HAND_TO_BAG, E.HAND_TO_POCKET):
                 tr.last_conceal = (e.timestamp, e.zone_name, "bag" if e.event_type == E.HAND_TO_BAG else "pocket")
             elif e.event_type == E.RETURNED_TO_SHELF:
@@ -408,9 +493,10 @@ class PharmacyRules:
         tr.fired[rule] = now
         alarm = level == "ALARM"
         tr.level = max(tr.level, LEVEL_ALERT if alarm else LEVEL_REVIEW)
+        who = f"person #{tid}" if tid else "camera"
         events.append(BehaviorEvent(
             rule, tid, zone or "", now, severity="ALERT" if alarm else "WARNING", reasons=[reason],
-            title=f"{RULE_TITLES[rule]} - {'ALARM' if alarm else 'for staff review'}: {zone} (person #{tid})",
+            title=f"{RULE_TITLES[rule]} - {'ALARM' if alarm else 'for staff review'}: {zone} ({who})",
             description=f"{'ALARM' if alarm else 'For staff review'}: {reason}."))
 
     def _point_in_any(self, pts: List[Point], polys) -> Optional[str]:

@@ -32,7 +32,7 @@ objects:
 pharmacy:
   # Pharmacy layout rules. They need typed zones (zone editor: Shelf, Counter, Staff area, Cash drawer,
   # Controlled cabinet, Exit). All times are in seconds. Every alert is for STAFF REVIEW: it never establishes
-  # theft or intent. Each rule fires once per person (again after rule_rearm_sec).
+  # theft or intent. Each rule fires once per person (again after rule_rearm_sec). Levels: "off" / REVIEW / ALARM.
 
   # --- Where people are
   # A person is 'in' an area zone (staff area, counter, exit) when at least this fraction of their box lies inside
@@ -70,7 +70,7 @@ pharmacy:
   # so one payment does not cover everything taken later.
   paid_grace_sec: 120.0
 
-  # --- Customer rules (level: off / REVIEW / ALARM)
+  # --- Customer rules
   # Customer enters an exit zone with no completed transaction after taking an item from a shelf to a bag or pocket.
   exit_without_paying: REVIEW
   # True: 'exit without paying' needs a shelf -> bag/pocket movement first. False: ANY shelf contact counts - this
@@ -96,7 +96,7 @@ pharmacy:
   # bag hours later must still alarm). Within it, a rule fires once.
   rule_rearm_sec: 120.0
 
-  # --- Staff rules (level: off / REVIEW / ALARM)
+  # --- Staff rules
   # After a staff hand leaves the cash drawer or controlled cabinet, reaching a bag or pocket within this time
   # counts as drawer/cabinet -> bag/pocket.
   staff_conceal_window_sec: 3.0
@@ -118,3 +118,106 @@ pharmacy:
   # card and phone payments never touch the drawer, so it would flag every card sale. Turn on only where nearly all
   # payments are cash.
   handover_without_drawer: "off"
+
+  # --- Area rules (whole camera view; reported as 'camera')
+  # Customers are in view but nobody is in the staff area for no_staff_sec. Fires falsely when the staff member is
+  # behind the counter but out of the camera's view.
+  no_staff_present: REVIEW
+  # How long before 'no staff present' fires.
+  no_staff_sec: 60.0
+  # A handbag/backpack (its centre) stays inside the staff area for bag_in_staff_sec. Staff's own bags trigger it
+  # unless kept out of view.
+  bag_in_staff_area: REVIEW
+  # How long a bag must stay in the staff area.
+  bag_in_staff_sec: 5.0
+  # While a staff area is drawn, the bag detector also runs at least this often (otherwise it only runs around
+  # shelf, drawer and cabinet visits). About 50 ms of CPU per scan.
+  bag_scan_sec: 2.0
+  # More than max_people_in_staff_area people in the staff area for crowded_sec.
+  staff_area_crowded: ALARM
+  # Allowed number of people in the staff area.
+  max_people_in_staff_area: 2
+  # How long the staff area must be over the limit.
+  crowded_sec: 1.0
+
+  # --- More customer rules
+  # The same customer touches the same shelf repeat_touches times within repeat_window_sec, with no counter visit.
+  # OFF by default (owner decision 8): it turns browsing into a REVIEW, which the project only allows after staged
+  # footage shows it is needed.
+  repeated_shelf_touches: "off"
+  # Shelf touches that count as repeated.
+  repeat_touches: 3
+  # Window for the repeated touches (2 min).
+  repeat_window_sec: 120.0
+  # A customer at a shelf with the hips dropped close to the knees for crouch_sec. Needs the knees in view (a camera
+  # at counter height often cuts people off at the waist).
+  crouching: REVIEW
+  # Crouching = knee-to-hip height under this many torso lengths (standing ~0.6).
+  crouch_knee_hip_torso: 0.3
+  # How long the crouch must last.
+  crouch_sec: 2.0
+
+scene:
+  # Whole-camera and safety rules. Times in seconds. Levels: "off" / REVIEW / ALARM.
+  # The same scene rule fires at most this often.
+  rearm_sec: 120.0
+
+  # --- Camera tampering
+  # The camera view is dark, covered, blurred or moved for tamper_hold_sec.
+  tampering: ALARM
+  # How often the picture is checked (< 2 ms each).
+  tamper_check_sec: 0.5
+  # The problem must last this long (iPhone auto-exposure changes and a hand passing the lens must not alarm).
+  tamper_hold_sec: 3.0
+  # After start-up and after zones are saved, tampering checks pause this long, then the current view becomes the
+  # reference (owner decision 11: redrawing zones must not alarm).
+  tamper_settle_sec: 10.0
+  # Average brightness (0-255) below this = dark.
+  dark_mean: 25.0
+  # Brightness spread below this = lens covered (no detail).
+  covered_std: 8.0
+  # Sharpness below this fraction of the reference view's = blurred / smeared.
+  blur_ratio: 0.25
+  # The whole picture shifted by more than this fraction of its width since the reference = moved.
+  move_shift_frac: 0.08
+  # How confidently the shift must match (0-1) to call it 'moved': a real shift measured 0.84-0.94, an unrelated
+  # view 0.04-0.11, a person walking past the lens 0.42 (with no shift).
+  move_min_response: 0.3
+  # Similarity to the reference view (-1..1) below this = camera pointed somewhere else.
+  move_min_corr: 0.2
+
+  # --- After hours
+  # Anyone in view outside opening hours.
+  after_hours: ALARM
+  # Opening hours as HH:MM-HH:MM in this PC's local time, e.g. 08:00-20:00 (overnight like 22:00-06:00 works). Empty
+  # = rule not active.
+  opening_hours: null
+  # Staff are not flagged this many minutes before opening and after closing (owner decision 10).
+  staff_grace_min: 30.0
+
+  # --- Knife
+  # A knife seen knife_sightings times within knife_window_sec, at knife_conf or more, near a person's wrist (owner
+  # decision 9). OFF by default: it needs an object-detector scan every knife_scan_sec, measured at 88 ms per scan
+  # on the laptop CPU = about 24 ms per frame on average, which drops the phone from ~9 to ~7 frames/s. Set ALARM to
+  # use it.
+  knife: "off"
+  # Minimum detector confidence for a knife.
+  knife_conf: 0.5
+  # Sightings needed within knife_window_sec.
+  knife_sightings: 3
+  # Window for the knife sightings.
+  knife_window_sec: 1.5
+  # While the knife rule is on, the object detector runs this often (knife_sightings scans must fit inside
+  # knife_window_sec).
+  knife_scan_sec: 0.4
+  # A wrist counts as 'near' when inside the knife box grown by this fraction on each side.
+  knife_wrist_expand: 0.5
+
+  # --- Person on the floor
+  # A person lying on the floor for lying_sec.
+  lying: ALARM
+  # How long before 'person on the floor' fires.
+  lying_sec: 10.0
+  # Lying = person box at least this much wider than tall, and the shoulder-hip line within 35 degrees of horizontal
+  # when visible.
+  lying_aspect: 1.2

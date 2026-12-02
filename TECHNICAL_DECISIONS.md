@@ -848,3 +848,24 @@ what people type in YAML: a bare `off` (which YAML reads as `false`), and `revie
 alert carries a neutral title ("STAFF HAND: CASH DRAWER TO BAG - ALARM: Till (person #1)") and a one-sentence reason
 ("Staff #1 hand went from the cash drawer (Till) to a handbag/backpack 0.6s later, no transaction in progress"); a
 test rejects accusing words (theft, steal, shoplift, ...) in any alert title, reason or message.
+
+**Step 7b: extra rules** (owner decisions 8-12). Scene rules in new `pharmaguard/scene.py` (`SceneMonitor`, config
+section `scene:`); area and customer rules in `pharmacy.py`. Camera-wide rules are reported as person #0 ("camera").
+- **Camera tampering** (ALARM): every 0.5 s on a 160x120 grey copy (< 2 ms): dark (mean < 25), almost blank (spread < 8),
+  blurred (sharpness < 0.25 x reference), moved (phase-correlation shift > 8 % of the width **with match confidence
+  >= 0.3**: measured 0.84-0.94 for a real shift, 0.04-0.11 for an unrelated view, 0.42 for a person passing the lens),
+  pointed elsewhere (similarity < 0.2). Must last 3 s. Paused 10 s at start-up and after zones are saved, then the view
+  becomes the new reference (decision 11). Tests that feed pure black frames turn it off.
+- **After hours** (ALARM): anyone in view outside `opening_hours` (PC wall clock; empty = off, so it never fires by
+  surprise); staff exempt 30 min before opening / after closing (decision 10); pending roles wait. Live only.
+- **No staff present** (REVIEW, 60 s), **bag in staff area** (REVIEW, 5 s; bags overlapping a customer are ignored -
+  found in testing: a customer's bag at the counter hangs over the staff area), **staff area crowded** (ALARM, > 2 people).
+- **Repeated touches of one shelf, no counter visit** (off by default, decision 8), **crouching at a shelf**
+  (REVIEW; knee-to-hip height < 0.3 torso for 2 s; needs knees in view; customers only).
+- **Knife** (decision 9: 3 sightings in 1.5 s, conf >= 0.5, near a wrist; COCO class 43 added to the bag detector
+  only when on). **OFF by default: measured 88 ms per object-detector scan on the laptop CPU (pose model: 84 ms), so a
+  scan every 0.4 s adds ~24 ms per frame on average and drops the phone from ~9 to ~7 frames/s**, breaking the 9 fps
+  requirement. **Person on the floor** (ALARM): box >= 1.2x wider than tall and shoulder-hip line within 35 deg of
+  horizontal for 10 s (decision 12).
+- Object detector schedule: around hand activity every 0.3 s (as before); otherwise every 2 s only while a staff area
+  is drawn (+~5 ms per frame), every 0.4 s only if the knife rule is on; never otherwise.

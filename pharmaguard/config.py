@@ -4,13 +4,14 @@ Defines typed schemas for detector, tracker, zones, alerts, and display settings
 """
 
 from typing import List, Tuple, Optional, Dict, Any, Literal, get_args
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 import os
 import yaml
 
 # Pharmacy layout areas a zone can be. 'counter' = the customer side of the counter.
 ZoneType = Literal["shelf", "counter", "staff_area", "cash_drawer", "controlled_cabinet", "exit"]
 ZONE_TYPES: Tuple[str, ...] = get_args(ZoneType)
+KNIFE_CLASS = 43                     # COCO 'knife'
 
 
 class ShelfZone(BaseModel):
@@ -350,6 +351,118 @@ class PharmacyConfig(BaseModel):
         description="Staff handed something to a customer and never went to the cash drawer (possible "
                     "sweethearting). OFF by default: card and phone payments never touch the drawer, so it would "
                     "flag every card sale. Turn on only where nearly all payments are cash.")
+    # --- Area rules (whole camera view)
+    no_staff_present: RuleLevel = Field(default="REVIEW",
+        description="Customers are in view but nobody is in the staff area for no_staff_sec. Fires falsely when "
+                    "the staff member is behind the counter but out of the camera's view.")
+    no_staff_sec: float = Field(default=60.0, gt=0.0, description="How long before 'no staff present' fires.")
+    bag_in_staff_area: RuleLevel = Field(default="REVIEW",
+        description="A handbag/backpack (its centre) stays inside the staff area for bag_in_staff_sec. Staff's own "
+                    "bags trigger it unless kept out of view.")
+    bag_in_staff_sec: float = Field(default=5.0, ge=0.0, description="How long a bag must stay in the staff area.")
+    bag_scan_sec: float = Field(default=2.0, gt=0.0,
+        description="While a staff area is drawn, the bag detector also runs at least this often (otherwise it "
+                    "only runs around shelf, drawer and cabinet visits). About 50 ms of CPU per scan.")
+    staff_area_crowded: RuleLevel = Field(default="ALARM",
+        description="More than max_people_in_staff_area people in the staff area for crowded_sec.")
+    max_people_in_staff_area: int = Field(default=2, ge=1, description="Allowed number of people in the staff area.")
+    crowded_sec: float = Field(default=1.0, ge=0.0, description="How long the staff area must be over the limit.")
+    # --- More customer rules
+    repeated_shelf_touches: RuleLevel = Field(default="off",
+        description="The same customer touches the same shelf repeat_touches times within repeat_window_sec, with no "
+                    "counter visit. OFF by default (owner decision 8): it turns browsing into a REVIEW, which the "
+                    "project only allows after staged footage shows it is needed.")
+    repeat_touches: int = Field(default=3, ge=2, description="Shelf touches that count as repeated.")
+    repeat_window_sec: float = Field(default=120.0, gt=0.0, description="Window for the repeated touches (2 min).")
+    crouching: RuleLevel = Field(default="REVIEW",
+        description="A customer at a shelf with the hips dropped close to the knees for crouch_sec. Needs the knees "
+                    "in view (a camera at counter height often cuts people off at the waist).")
+    crouch_knee_hip_torso: float = Field(default=0.30, gt=0.0,
+        description="Crouching = knee-to-hip height under this many torso lengths (standing ~0.6).")
+    crouch_sec: float = Field(default=2.0, ge=0.0, description="How long the crouch must last.")
+
+
+class SceneConfig(BaseModel):
+    """Whole-camera and safety rules: camera tampering, after-hours presence, knife, person on the floor.
+    Times are seconds. Each fires once per episode (again after it clears, at most every rearm_sec)."""
+    rearm_sec: float = Field(default=120.0, gt=0.0, description="The same scene rule fires at most this often.")
+    # --- Camera tampering (checked on a small grey copy of the frame)
+    tampering: RuleLevel = Field(default="ALARM",
+        description="The camera view is dark, covered, blurred or moved for tamper_hold_sec.")
+    tamper_check_sec: float = Field(default=0.5, gt=0.0, description="How often the picture is checked (< 2 ms each).")
+    tamper_hold_sec: float = Field(default=3.0, ge=0.0,
+        description="The problem must last this long (iPhone auto-exposure changes and a hand passing the lens "
+                    "must not alarm).")
+    tamper_settle_sec: float = Field(default=10.0, ge=0.0,
+        description="After start-up and after zones are saved, tampering checks pause this long, then the current "
+                    "view becomes the reference (owner decision 11: redrawing zones must not alarm).")
+    dark_mean: float = Field(default=25.0, ge=0.0, le=255.0, description="Average brightness (0-255) below this = dark.")
+    covered_std: float = Field(default=8.0, ge=0.0, description="Brightness spread below this = lens covered (no detail).")
+    blur_ratio: float = Field(default=0.25, gt=0.0, lt=1.0,
+        description="Sharpness below this fraction of the reference view's = blurred / smeared.")
+    move_shift_frac: float = Field(default=0.08, gt=0.0, lt=1.0,
+        description="The whole picture shifted by more than this fraction of its width since the reference = moved.")
+    move_min_response: float = Field(default=0.30, ge=0.0, le=1.0,
+        description="How confidently the shift must match (0-1) to call it 'moved': a real shift measured 0.84-0.94, "
+                    "an unrelated view 0.04-0.11, a person walking past the lens 0.42 (with no shift).")
+    move_min_corr: float = Field(default=0.20, ge=-1.0, le=1.0,
+        description="Similarity to the reference view (-1..1) below this = camera pointed somewhere else.")
+    # --- After hours (live clock of this PC; not used for recorded video)
+    after_hours: RuleLevel = Field(default="ALARM", description="Anyone in view outside opening hours.")
+    opening_hours: Optional[str] = Field(default=None,
+        description="Opening hours as HH:MM-HH:MM in this PC's local time, e.g. 08:00-20:00 (overnight like 22:00-06:00 "
+                    "works). Empty = rule not active.")
+    staff_grace_min: float = Field(default=30.0, ge=0.0,
+        description="Staff are not flagged this many minutes before opening and after closing (owner decision 10).")
+    # --- Knife (COCO class 43 from the bag detector; the small model is weak at knives)
+    knife: RuleLevel = Field(default="off",
+        description="A knife seen knife_sightings times within knife_window_sec, at knife_conf or more, near a "
+                    "person's wrist (owner decision 9). OFF by default: it needs an object-detector scan every "
+                    "knife_scan_sec, measured at 88 ms per scan on the laptop CPU = about 24 ms per frame on "
+                    "average, which drops the phone from ~9 to ~7 frames/s. Set ALARM to use it.")
+    knife_conf: float = Field(default=0.50, ge=0.05, le=1.0, description="Minimum detector confidence for a knife.")
+    knife_sightings: int = Field(default=3, ge=1, description="Sightings needed within knife_window_sec.")
+    knife_window_sec: float = Field(default=1.5, gt=0.0, description="Window for the knife sightings.")
+    knife_scan_sec: float = Field(default=0.4, gt=0.0,
+        description="While the knife rule is on, the object detector runs this often (knife_sightings scans must "
+                    "fit inside knife_window_sec).")
+    knife_wrist_expand: float = Field(default=0.5, ge=0.0,
+        description="A wrist counts as 'near' when inside the knife box grown by this fraction on each side.")
+    # --- Person on the floor
+    lying: RuleLevel = Field(default="ALARM", description="A person lying on the floor for lying_sec.")
+    lying_sec: float = Field(default=10.0, ge=0.0, description="How long before 'person on the floor' fires.")
+    lying_aspect: float = Field(default=1.2, gt=0.0,
+        description="Lying = person box at least this much wider than tall, and the shoulder-hip line within "
+                    "35 degrees of horizontal when visible.")
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _rule_level(cls, v: Any, info: Any) -> Any:
+        return PharmacyConfig._rule_level.__func__(cls, v, info)
+
+    @field_validator("opening_hours")
+    @classmethod
+    def _hours(cls, v: Optional[str]) -> Optional[str]:
+        if v in (None, ""):
+            return None
+        parse_hours(v)
+        return v.strip()
+
+
+def parse_hours(text: str) -> Tuple[int, int]:
+    """'08:00-20:00' -> (480, 1200) minutes after midnight. Raises ValueError on bad input."""
+    try:
+        a, b = [p.strip() for p in str(text).split("-")]
+        mins = []
+        for p in (a, b):
+            hh, mm = p.split(":")
+            h, m = int(hh), int(mm)
+            if not (0 <= h < 24 and 0 <= m < 60):
+                raise ValueError
+            mins.append(h * 60 + m)
+    except ValueError:
+        raise ValueError(f"opening_hours must look like 08:00-20:00, got {text!r}") from None
+    return mins[0], mins[1]
 
 
 class AlertConfig(BaseModel):
@@ -454,11 +567,19 @@ class PharmaGuardConfig(BaseModel):
     items: ItemDetectorConfig = Field(default_factory=ItemDetectorConfig)
     behavior: BehaviorConfig = Field(default_factory=BehaviorConfig)
     pharmacy: PharmacyConfig = Field(default_factory=PharmacyConfig)
+    scene: SceneConfig = Field(default_factory=SceneConfig)
     alert: AlertConfig = Field(default_factory=AlertConfig)
     display: DisplayConfig = Field(default_factory=DisplayConfig)
     stream: StreamConfig = Field(default_factory=StreamConfig)
     alarm: AlarmConfig = Field(default_factory=AlarmConfig)
     recording: RecordingConfig = Field(default_factory=RecordingConfig)
+
+    @model_validator(mode="after")
+    def _knife_class(self) -> "PharmaGuardConfig":
+        """The knife rule reads COCO class 43 from the bag detector: add it when the rule is on."""
+        if self.scene.knife != "off" and KNIFE_CLASS not in self.objects.target_classes:
+            self.objects.target_classes = list(self.objects.target_classes) + [KNIFE_CLASS]
+        return self
 
     @classmethod
     def load_from_yaml(cls, path: str) -> "PharmaGuardConfig":

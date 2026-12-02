@@ -33,8 +33,11 @@ def fired(scene, rule):
     return [e for e in scene.of(rule) if e.severity in ("WARNING", "ALERT")]
 
 
-def run(actors, **kw):
-    return run_scene(actors, LAYOUT, static_bags=[STAFF_BAG], **kw)
+def run(actors, pharmacy=None, **kw):
+    # The staff member's own bag stands in the staff area here; 'bag in staff area' (step 7b, tested separately)
+    # would rightly flag it, so it is off for these drawer/cabinet tests.
+    cfg = (pharmacy or PharmacyConfig()).model_copy(update={"bag_in_staff_area": "off"})
+    return run_scene(actors, LAYOUT, static_bags=[STAFF_BAG], pharmacy=cfg, **kw)
 
 
 # --------------------------------------------------------------------------- drawer -> bag / pocket

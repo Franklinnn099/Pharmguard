@@ -202,6 +202,7 @@ def test_pipeline_records_events_clips_ack_and_mirrors(tmp_path):
     cfg.recording.data_dir = str(tmp_path / "local")
     cfg.recording.mirror_dir = str(tmp_path / "drive")
     cfg.recording.camera_id = "mock-shelf-cam"
+    cfg.scene.tampering = "off"          # the frames are pure black: tampering would rightly report a dark view
     pipeline = PharmaGuardPipeline(cfg, detector=ScriptedPoseDetector(frames, cfg))
     pipeline.object_detector = FixedBagDetector(actor)
     blank = np.zeros((480, 640, 3), np.uint8)

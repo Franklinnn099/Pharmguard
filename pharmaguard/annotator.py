@@ -80,14 +80,15 @@ class SecurityAnnotator:
         cv2.putText(frame, text, (10, y), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, lineType=cv2.LINE_AA)
         return frame
 
-    def draw_bags(self, frame: np.ndarray, bag_boxes: List[np.ndarray]) -> np.ndarray:
+    def draw_bags(self, frame: np.ndarray, bag_boxes: List[np.ndarray], label: str = "bag",
+                  color: Tuple[int, int, int] = (200, 60, 200)) -> np.ndarray:
         if not self.config.show_boxes:
             return frame
         for b in bag_boxes:
             x1, y1, x2, y2 = [int(v) for v in b]
-            cv2.rectangle(frame, (x1, y1), (x2, y2), (200, 60, 200), 1, lineType=cv2.LINE_AA)
-            cv2.putText(frame, "bag", (x1 + 3, max(12, y1 - 4)), cv2.FONT_HERSHEY_SIMPLEX, 0.4,
-                        (200, 60, 200), 1, lineType=cv2.LINE_AA)
+            cv2.rectangle(frame, (x1, y1), (x2, y2), color, 1, lineType=cv2.LINE_AA)
+            cv2.putText(frame, label, (x1 + 3, max(12, y1 - 4)), cv2.FONT_HERSHEY_SIMPLEX, 0.4,
+                        color, 1, lineType=cv2.LINE_AA)
         return frame
 
     def draw_items(self, frame: np.ndarray, items: List[Any]) -> np.ndarray:

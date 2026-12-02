@@ -10,23 +10,24 @@ import yaml
 
 from pharmacy_scenarios import Actor, Seg, run_scene, zone
 from pharmaguard.alerts import AlertManager
-from pharmaguard.config import AlertConfig, PharmaGuardConfig, PharmacyConfig
+from pharmaguard.config import AlertConfig, PharmaGuardConfig, PharmacyConfig, SceneConfig
 from pharmaguard.pharmacy import RULE_TITLES
 
 CONFIG = Path(__file__).resolve().parents[1] / "configs" / "demo_shelf.yaml"
 ACCUSING = re.compile(r"\b(theft|thief|thieves|steal\w*|stole\w*|shoplift\w*|criminal|guilty)\b", re.I)
 
 
-def test_every_pharmacy_setting_is_in_the_config_file_with_a_comment():
+@pytest.mark.parametrize("key, model", [("pharmacy", PharmacyConfig), ("scene", SceneConfig)])
+def test_every_rule_setting_is_in_the_config_file_with_a_comment(key, model):
     text = CONFIG.read_text(encoding="utf-8")
-    section = yaml.safe_load(text)["pharmacy"]
-    assert set(section) == set(PharmacyConfig.model_fields)
+    assert set(yaml.safe_load(text)[key]) == set(model.model_fields)
     lines = text.splitlines()
-    for name in PharmacyConfig.model_fields:
-        i = next(k for k, l in enumerate(lines) if l.startswith(f"  {name}:"))
+    start = lines.index(f"{key}:")
+    for name in model.model_fields:
+        i = next(k for k, l in enumerate(lines) if k > start and l.startswith(f"  {name}:"))
         assert lines[i - 1].strip().startswith("#"), f"{name} has no comment above it"
-    loaded = PharmaGuardConfig.load_from_yaml(str(CONFIG)).pharmacy
-    assert loaded == PharmacyConfig()                 # the file documents the defaults
+    loaded = getattr(PharmaGuardConfig.load_from_yaml(str(CONFIG)), key)
+    assert loaded == model()                          # the file documents the defaults
 
 
 @pytest.mark.parametrize("raw, level", [(False, "off"), ("off", "off"), ("Off", "off"), ("review", "REVIEW"),
@@ -75,5 +76,6 @@ def test_alert_records_carry_title_and_reason_to_the_operator():
 
 
 def test_every_rule_has_a_neutral_title():
-    for title in RULE_TITLES.values():
+    from pharmaguard.scene import TITLES
+    for title in list(RULE_TITLES.values()) + list(TITLES.values()):
         assert title and not ACCUSING.search(title)

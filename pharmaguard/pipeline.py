@@ -21,6 +21,8 @@ from pharmaguard.object_scan import AsyncObjectScanner, ScannedObject, visible
 from pharmaguard.tracker import ByteTrackerWrapper, TrackingResult, TrackedPerson
 from pharmaguard.behavior import PharmacyBehaviorAnalyzer, BehaviorEvent, PersonView
 from pharmaguard.pharmacy import PharmacyRules
+from pharmaguard.scene import SceneMonitor
+from pharmaguard.config import KNIFE_CLASS
 from pharmaguard.alerts import AlertManager, SecurityAlert
 from pharmaguard.alarm import AlarmController
 from pharmaguard.storage import EventStore
@@ -81,6 +83,11 @@ class PharmaGuardPipeline:
         self.behavior_analyzer = PharmacyBehaviorAnalyzer(self.config.zones, self.config.behavior)
         self.pharmacy = PharmacyRules(self.config.zones, self.config.pharmacy)
         self.behavior_analyzer.paid_at = self.pharmacy.paid_within_grace
+        self.scene = SceneMonitor(self.config.scene)
+        self.knife_boxes: List[np.ndarray] = []
+        self.knife_confs: List[float] = []
+        self._knife_scan_t: Optional[float] = None
+        self._last_ts: float = 0.0
         self.object_detector: Optional[BaseDetector] = None
         if self.config.objects.enabled:
             oc = self.config.objects
@@ -195,23 +202,29 @@ class PharmaGuardPipeline:
 
         # 2b. Carried containers (bags), at most every objects.interval_sec; boxes reused in between. On demand (default), only
         #     while a hand is at / just left a shelf - the only time bag positions can affect the score.
+        #     Also on a slower timer while a rule needs it regardless of hands: bags left in the staff area
+        #     (pharmacy.bag_scan_sec) and the knife rule (scene.knife_scan_sec).
         objects_ms = 0.0
         if self.object_detector is not None:
             wanted = ((not self.config.objects.on_demand) or self.behavior_analyzer.needs_bag_context(ts)
                       or self.pharmacy.needs_bag_context(ts))
-            if not wanted:
-                self.bag_boxes = []
-                self.bag_confs = []
+            timers = [i for i in (self.pharmacy.bag_scan_interval(), self.scene.scan_interval()) if i is not None]
+            interval = self.config.objects.interval_sec if wanted else (min(timers) if timers else None)
+            if interval is None:
+                self.bag_boxes, self.bag_confs, self.knife_boxes, self.knife_confs = [], [], [], []
                 self._bag_ts = None
             else:
                 last = getattr(self, "_bag_ts", None)
-                if last is None or ts - last >= self.config.objects.interval_sec - 1e-6 or ts < last:
+                if last is None or ts - last >= interval - 1e-6 or ts < last:
                     t_obj = time.perf_counter()
-                    bag_result = self.object_detector.detect(frame_bgr)
-                    self.bag_boxes = list(bag_result.xyxy)
-                    self.bag_confs = [float(c) for c in bag_result.confidence]
+                    found = self.object_detector.detect(frame_bgr)
+                    knife = [int(c) == KNIFE_CLASS for c in found.class_id]
+                    self.bag_boxes = [b for b, k in zip(found.xyxy, knife) if not k]
+                    self.bag_confs = [float(c) for c, k in zip(found.confidence, knife) if not k]
+                    self.knife_boxes = [b for b, k in zip(found.xyxy, knife) if k]
+                    self.knife_confs = [float(c) for c, k in zip(found.confidence, knife) if k]
                     objects_ms = (time.perf_counter() - t_obj) * 1000.0
-                    self._bag_ts = ts
+                    self._bag_ts = self._knife_scan_t = ts
 
         # 2c. Object scan for the operator display: hand the newest full-resolution frame to the background
         #     scanner and draw whatever it found most recently. Not used by behaviour or alerts.
@@ -226,6 +239,12 @@ class PharmaGuardPipeline:
             tracking_result, frame_width=w, frame_height=h, timestamp=ts, bag_boxes=self.bag_boxes)
         behavior_events += self.pharmacy.update(tracking_result, w, h, ts, analyzer=self.behavior_analyzer,
                                                 behavior_events=behavior_events, bag_boxes=self.bag_boxes)
+        behavior_events += self.scene.check_frame(frame_bgr, ts)
+        behavior_events += self.scene.update(
+            tracking_result, w, ts, role=self.pharmacy.role,
+            hands=lambda tid: getattr(self.behavior_analyzer.person_view(tid), "hands", []),
+            knife_boxes=self.knife_boxes, knife_confs=self.knife_confs, knife_scan_t=self._knife_scan_t)
+        self._last_ts = ts
         t_beh_end = time.perf_counter()
         behavior_ms = (t_beh_end - t_beh_start) * 1000.0
 
@@ -252,6 +271,7 @@ class PharmaGuardPipeline:
         annotated_bgr = frame_bgr.copy()
         annotated_bgr = self.annotator.draw_shelf_zones(annotated_bgr, self.config.zones, zone_activity)
         annotated_bgr = self.annotator.draw_bags(annotated_bgr, self.bag_boxes)
+        annotated_bgr = self.annotator.draw_bags(annotated_bgr, self.knife_boxes, label="knife?", color=(0, 0, 255))
         annotated_bgr = self.annotator.draw_items(annotated_bgr, visible(self.items, self.config.items.show))
         annotated_bgr = self.annotator.draw_tracked_persons(
             annotated_bgr, tracking_result, views=self.person_view)
@@ -466,6 +486,7 @@ class PharmaGuardPipeline:
             self.config.zones = new
             self.behavior_analyzer.zones = new
             self.pharmacy.zones = new
+            self.scene.pause_tampering(self._last_ts)     # new zones = camera re-aimed: new reference view
         self.event_manager.log(category="SYSTEM", message=f"Monitoring zones updated: {[z.name for z in zones]}")
         if self.store is not None:
             self.store.audit("ZONES_UPDATED", None, {"zones": [z.model_dump() for z in zones]})
@@ -497,6 +518,8 @@ class PharmaGuardPipeline:
             self.tracker.reset()
             self.behavior_analyzer.reset()
             self.pharmacy.reset()
+            self.scene.reset()
+            self.knife_boxes, self.knife_confs = [], []
             self.bag_boxes = []
             self.bag_confs = []
             self.items = []

@@ -169,6 +169,7 @@ def test_review_tab_end_to_end_with_recorded_clip(tmp_path):
     cfg = PharmaGuardConfig()
     cfg.objects.enabled = False
     cfg.recording.data_dir = str(tmp_path)
+    cfg.scene.tampering = "off"          # the frames are pure black: tampering would rightly report a dark view
     pipeline = PharmaGuardPipeline(cfg, detector=ScriptedPoseDetector(frames, cfg))
     pipeline.object_detector = FixedBagDetector(actor)
     blank = np.zeros((480, 640, 3), np.uint8)
