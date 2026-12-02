@@ -998,3 +998,12 @@ entered / left (`score.zone_hold_sec` 0.5 s, removed). Not changed: the staff RO
 customer-in-staff-area rule already needs 1 s. The handover and change steps stay wrist gestures over the counter: they
 are about where hands meet, not whether someone is at the counter. Tests: 1 s reach = contact, 0.3 s flick = none (5,
 9, 15 fps), configurable contact time, drawer flick vs held, exit 0.5 s = no exit / 1.5 s = exit.
+
+**Step 3: pass-through filter** (`behavior.PharmacyBehaviorAnalyzer._update_motion / passing_through`). Foot-point
+speed over the last 0.6 s in body heights per second (resolution and distance independent). While a person moves
+faster than `zone_tests.pass_through_speed` (0.5; walking ~0.8-1.2, browsing < 0.3) and has not dwelled (slower than
+that for `pass_through_dwell_sec`, 1 s) within the last `pass_through_dwell_sec`, a wrist in a shelf zone does not
+start a contact. Someone who stood at the shelf and then moves off quickly with the hand still in it is NOT filtered
+(grab and go). `pass_through_speed: 0` turns it off. Tests at 5/9/15 fps: walking past with an arm in a full-width
+shelf = no contact; walking past a whole-frame shelf with hands down = no contact; slow browse = contact; stop then
+reach = contact; dwell then fast move-off = contact; filter off = contact.

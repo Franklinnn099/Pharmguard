@@ -137,6 +137,11 @@ class PersonState:
     exit_awarded: bool = True
     away_since: Optional[float] = None
     conceal_foot: Optional[Tuple[float, float]] = None   # where they stood at the concealment (for 'moved away')
+    # Pass-through filter: recent foot points (t, x, y, body height), speed in body heights / s, dwell timing.
+    foot_track: Deque[Tuple[float, float, float, float]] = field(default_factory=deque)
+    speed: Optional[float] = None
+    slow_since: Optional[float] = None
+    last_dwell_t: float = -1e9
     level: int = LEVEL_NONE
     incident_id: int = 0
     last_seen: float = 0.0
@@ -261,6 +266,7 @@ class PharmacyBehaviorAnalyzer:
             st.last_seen = now
             obs = observe_person(person, polys, bag_boxes or [], cfg, self.zone_tests)
             st.last_obs = obs
+            self._update_motion(st, obs, now)
             for z in obs.near_zones:
                 if activity[z] == "IDLE":
                     activity[z] = "PRESENCE"
@@ -304,7 +310,9 @@ class PharmacyBehaviorAnalyzer:
 
         # --- shelf contact state machine (debounced both ways)
         if hs.contact_zone is None:
-            if zone is not None:
+            if zone is not None and self.passing_through(st, now):
+                hs.candidate_zone = hs.candidate_since = None   # walking past with a swinging arm: not a contact
+            elif zone is not None:
                 if hs.candidate_zone != zone:
                     hs.candidate_zone, hs.candidate_since = zone, now
                 if now - hs.candidate_since >= self.zone_tests.contact_min_sec:
@@ -471,6 +479,33 @@ class PharmacyBehaviorAnalyzer:
                 events.append(BehaviorEvent(BehaviorEventType.PROLONGED_PRESENCE, tid, name, now,
                                             dwell_time_seconds=round(now - since, 1),
                                             description=f"Person #{tid} at {name} for {now - since:.0f}s."))
+
+    # ------------------------------------------------------------------ pass-through filter
+    def _update_motion(self, st: PersonState, obs: PersonObservation, now: float, window: float = 0.6) -> None:
+        """Foot-point speed over the last ``window`` seconds, in body heights per second (resolution independent)."""
+        zt = self.zone_tests
+        if obs.foot is None:
+            return
+        h = max(1.0, float(obs.box[3] - obs.box[1]))
+        st.foot_track.append((now, obs.foot[0], obs.foot[1], h))
+        while len(st.foot_track) > 2 and now - st.foot_track[1][0] >= window:
+            st.foot_track.popleft()
+        t0, x0, y0, _ = st.foot_track[0]
+        if now - t0 >= 0.2:
+            st.speed = float(np.hypot(obs.foot[0] - x0, obs.foot[1] - y0)) / h / (now - t0)
+        if st.speed is not None and st.speed < zt.pass_through_speed:
+            st.slow_since = now if st.slow_since is None else st.slow_since
+            if now - st.slow_since >= zt.pass_through_dwell_sec:
+                st.last_dwell_t = now
+        else:
+            st.slow_since = None
+
+    def passing_through(self, st: PersonState, now: float) -> bool:
+        """Moving faster than zone_tests.pass_through_speed and no dwell in the last pass_through_dwell_sec."""
+        zt = self.zone_tests
+        if zt.pass_through_speed <= 0 or st.speed is None or st.speed < zt.pass_through_speed:
+            return False
+        return now - st.last_dwell_t > zt.pass_through_dwell_sec
 
     @staticmethod
     def _stayed(st: PersonState, obs: PersonObservation) -> bool:

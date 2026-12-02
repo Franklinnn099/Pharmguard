@@ -135,3 +135,54 @@ def test_presence_needs_one_second(fps):
     def reached(s):
         return [e for e in s.scored if e.event_type == E.INCIDENT_CLOSED and "reached Door" in e.description]
     assert not reached(brief) and reached(stay)
+
+
+# --------------------------------------------------------------------------- step 3: pass-through filter
+WIDE_SHELF = zone("Long_shelf", "shelf", 0, 40, W, 260)
+ARM_IN = (60.0, 110.0)          # right wrist raised to shelf height, 60 px in front of the body (rel)
+
+
+@pytest.mark.parametrize("fps", FPS)
+def test_person_walking_past_a_shelf_is_no_contact(fps):
+    """Walking past (~1 body height/s) with an arm inside the shelf zone the whole way: no contact."""
+    walk = Actor(2, 40, [Seg(0.5), Seg(1.5, to=600, rw=ARM_IN, rel=True), Seg(0.5)])
+    assert not run_scene([walk], [WIDE_SHELF], fps=fps).of(E.SHELF_CONTACT)
+
+
+@pytest.mark.parametrize("fps", FPS)
+def test_walking_past_a_huge_shelf_with_hands_down_is_no_contact(fps):
+    walk = Actor(2, 40, [Seg(0.5), Seg(1.5, to=600), Seg(0.5)])
+    assert not run_scene([walk], [WHOLE_FRAME_SHELF], fps=fps).of(E.SHELF_CONTACT)
+
+
+@pytest.mark.parametrize("fps", FPS)
+def test_slow_browse_along_a_shelf_is_contact(fps):
+    """Same arm, moving slowly along the shelf (browsing): contact."""
+    browse = Actor(2, 100, [Seg(0.5), Seg(3.0, to=160, rw=ARM_IN, rel=True), Seg(0.5)])
+    assert run_scene([browse], [WIDE_SHELF], fps=fps).of(E.SHELF_CONTACT)
+
+
+@pytest.mark.parametrize("fps", FPS)
+def test_stop_then_reach_is_contact(fps):
+    s = run_scene([Actor(2, 40, [Seg(1.0, to=320), Seg(1.2), Seg(1.0, rw=ARM_IN, rel=True), Seg(0.5)])],
+                  [WIDE_SHELF], fps=fps)
+    assert len(s.of(E.SHELF_CONTACT)) == 1
+
+
+@pytest.mark.parametrize("fps", FPS)
+def test_dwell_then_move_off_quickly_still_counts(fps):
+    """Stood at the shelf, then turned away fast with the hand still in it (grab and go): not filtered."""
+    s = run_scene([Actor(2, 300, [Seg(1.5), Seg(0.15, rw=ARM_IN, rel=True),
+                                  Seg(0.6, to=560, rw=ARM_IN, rel=True), Seg(0.5)])], [WIDE_SHELF], fps=fps)
+    assert s.of(E.SHELF_CONTACT)
+
+
+def test_pass_through_filter_can_be_switched_off():
+    import pharmacy_scenarios as ps
+    real = ps.PharmacyBehaviorAnalyzer
+    ps.PharmacyBehaviorAnalyzer = lambda zones, cfg: real(zones, cfg, ZoneTestConfig(pass_through_speed=0))
+    try:
+        walk = Actor(2, 40, [Seg(0.5), Seg(1.5, to=600, rw=ARM_IN, rel=True), Seg(0.5)])
+        assert run_scene([walk], [WIDE_SHELF]).of(E.SHELF_CONTACT)
+    finally:
+        ps.PharmacyBehaviorAnalyzer = real

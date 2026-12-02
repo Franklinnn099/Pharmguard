@@ -68,6 +68,7 @@ class Seg:
     present: bool = True             # False = not in view
     crouch: bool = False
     lying: bool = False
+    rel: bool = False                # lw / rw are offsets from the body centre (x) instead of absolute points
 
 
 @dataclass
@@ -89,7 +90,11 @@ class Actor:
                 if not s.present:
                     out.append(None)
                     continue
-                kp = skeleton(cx, s.lw, s.rw, s.crouch, s.lying)
+                lw, rw = s.lw, s.rw
+                if s.rel:
+                    lw = (cx + lw[0], lw[1]) if lw else None
+                    rw = (cx + rw[0], rw[1]) if rw else None
+                kp = skeleton(cx, lw, rw, s.crouch, s.lying)
                 out.append((kp, box_of(kp), cx))
         return out
 

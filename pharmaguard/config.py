@@ -588,6 +588,13 @@ class ZoneTestConfig(BaseModel):
     presence_min_sec: float = Field(default=1.0, ge=0.0,
         description="The foot point must stay inside a presence zone (counter, exit) this long to count as being "
                     "there; also how long before 'zone entered / left' goes into the visit history.")
+    pass_through_speed: float = Field(default=0.5, ge=0.0,
+        description="Pass-through filter: while a person's foot point moves faster than this (body heights per "
+                    "second; walking is ~0.8-1.2, browsing < 0.3) and they have not dwelled, shelf contacts are "
+                    "ignored - someone walking past a shelf with a swinging arm is not touching it. 0 = off.")
+    pass_through_dwell_sec: float = Field(default=1.0, ge=0.0,
+        description="Dwell: slower than pass_through_speed for this long. A person who dwelled within the last "
+                    "this-many seconds is not filtered, even if they then move off quickly.")
 
 
 class PersonScoreConfig(BaseModel):
