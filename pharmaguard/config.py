@@ -311,6 +311,32 @@ class PharmacyConfig(BaseModel):
         description="A customer stays at the shelves for loiter_sec without visiting the counter.")
     loiter_sec: float = Field(default=300.0, gt=0.0,
         description="Time at the shelves (added up, reset by a counter visit) before 'loitering' fires. 5 minutes.")
+    rule_rearm_sec: float = Field(default=120.0, gt=0.0,
+        description="The same rule can fire again for the same person after this long (staff are in view all day; "
+                    "a second drawer-to-bag hours later must still alarm). Within it, a rule fires once.")
+    # --- Staff rules
+    staff_conceal_window_sec: float = Field(default=3.0, gt=0.0,
+        description="After a staff hand leaves the cash drawer or controlled cabinet, reaching a bag or pocket "
+                    "within this time counts as drawer/cabinet -> bag/pocket.")
+    staff_pocket_hold_sec: float = Field(default=0.6, ge=0.0,
+        description="Staff hand at the hip must stay this long, with the elbow visible and bent, to count as pocket. "
+                    "Stricter than for customers: the drawer is at hip height, so closing it looks like a reach "
+                    "for the pocket.")
+    drawer_to_bag: RuleLevel = Field(default="ALARM",
+        description="Staff hand: cash drawer -> handbag/backpack within staff_conceal_window_sec, no sale in progress.")
+    drawer_to_pocket: RuleLevel = Field(default="REVIEW",
+        description="Staff hand: cash drawer -> hip/pocket, no sale in progress. REVIEW by default: the least "
+                    "reliable rule (closing the drawer looks similar).")
+    drawer_without_customer: RuleLevel = Field(default="REVIEW",
+        description="Staff hand enters the cash drawer while no customer is at the counter.")
+    cabinet_to_bag: RuleLevel = Field(default="ALARM",
+        description="Staff hand: controlled cabinet -> handbag/backpack within staff_conceal_window_sec.")
+    cabinet_to_pocket: RuleLevel = Field(default="ALARM",
+        description="Staff hand: controlled cabinet -> hip/pocket within staff_conceal_window_sec.")
+    handover_without_drawer: RuleLevel = Field(default="off",
+        description="Staff handed something to a customer and never went to the cash drawer (possible "
+                    "sweethearting). OFF by default: card and phone payments never touch the drawer, so it would "
+                    "flag every card sale. Turn on only where nearly all payments are cash.")
 
 
 class AlertConfig(BaseModel):

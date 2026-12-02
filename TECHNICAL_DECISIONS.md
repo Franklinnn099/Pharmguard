@@ -823,3 +823,20 @@ two REVIEW-level rules would otherwise add up to an ALARM); the box turns amber/
   (ALARM), **customer wrist in the controlled cabinet** (ALARM; torso exclusion applies, as for shelves).
 - **Loitering** (REVIEW): `loiter_sec` (300 s) at the shelves, added up, reset by a counter visit. Owner-requested
   exception to the browsing cap (CLAUDE.md §4.5): it is a separate rule, not browsing score, and its time is long.
+
+**Step 6: staff rules.** `rule_rearm_sec` (120 s): the same rule may fire again for the same person after this long
+(staff are tracked all day; "once per person" would silence a second drawer-to-bag hours later). Staff bag/pocket
+transfers are per person, not per hand.
+- **Drawer -> bag** (ALARM) / **drawer -> pocket** (REVIEW, owner decision 6): the staff hand leaves the cash drawer and
+  within `staff_conceal_window_sec` (3 s) enters any handbag/backpack box (a staff bag may sit beside them, not overlapping
+  their body) or the hip/pocket region, with **no sale in progress** when the hand went in or now. Pocket is stricter
+  than for customers: the elbow must be visible (bent) and the hand held `staff_pocket_hold_sec` (0.6 s), because
+  closing a waist-height drawer looks like reaching for a pocket.
+- **Drawer opened with no customer at the counter** (REVIEW).
+- **Controlled cabinet -> bag / pocket** within 3 s (ALARM both; torso exclusion for the cabinet, as for shelves).
+- **Handover with no drawer step** (possible sweethearting; **off** by default, owner decision 5: card payments never
+  touch the drawer). Fires on the staff member when a handover is abandoned.
+- The bag detector (on demand) now also runs while a staff hand is in, or has just left, the drawer or cabinet.
+**Limits:** a staff bag placed exactly where a resting hand hangs counts as "hand already in the bag", so no new
+drawer-to-bag entry can happen - keep bags off the counter edge in view. Hips behind a counter are often hidden, which
+switches the pocket checks off (the overlay says "hips not visible").

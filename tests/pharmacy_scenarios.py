@@ -149,7 +149,7 @@ def run_scene(actors: Sequence[Actor], zones: List[ShelfZone], fps: float = 9.0,
         res = TrackingResult(tracked_persons=dict(persons), active_ids=list(persons), new_ids=[], lost_ids=lost)
         beh = analyzer.analyze(res, W, H, timestamp=t, bag_boxes=bags)
         scene.events += beh
-        scene.events += rules.update(res, W, H, t, analyzer=analyzer, behavior_events=beh)
+        scene.events += rules.update(res, W, H, t, analyzer=analyzer, behavior_events=beh, bag_boxes=bags)
         for tid in persons:
             r = rules.role(tid)
             hist = scene.roles.setdefault(tid, [])

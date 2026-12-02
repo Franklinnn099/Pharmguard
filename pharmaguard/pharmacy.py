@@ -24,6 +24,12 @@ Customer rules (each fires ONCE per person at its configured level: "off" / "REV
   * exit without paying: shelf -> bag/pocket movement, then the exit zone, with no completed transaction since
   * customer in the staff area; customer wrist in the cash drawer or the controlled cabinet
   * loitering: at the shelves for ``loiter_sec`` (added up) with no counter visit
+Staff rules
+  * cash drawer -> bag / pocket within ``staff_conceal_window_sec``, no sale in progress
+  * cash drawer opened while no customer is at the counter
+  * controlled cabinet -> bag / pocket within ``staff_conceal_window_sec``
+  * handover with no drawer step afterwards (possible sweethearting; off by default: card payments)
+  A rule can fire again for the same person after ``rule_rearm_sec`` (staff are in view all day).
   Rule events go straight to the alert manager at their level; they are not added to the suspicion score, so two
   REVIEW-level rules never add up to an ALARM. Wording is for staff review: never theft or intent.
 
@@ -40,6 +46,9 @@ from pharmaguard.config import PharmacyConfig, ShelfZone
 from pharmaguard.interaction import box_overlap_fraction_with_polygon, point_in_polygon
 from pharmaguard.tracker import TrackingResult
 
+ROLE_PENDING, ROLE_CUSTOMER, ROLE_STAFF = "pending", "customer", "staff"
+ROLE_LABELS = {ROLE_PENDING: "staff?", ROLE_CUSTOMER: "customer", ROLE_STAFF: "staff"}
+HANDOVER, PAYMENT, CHANGE, PAID = "HANDOVER", "PAYMENT", "CHANGE", "PAID"
 LEVEL_REVIEW, LEVEL_ALERT = 1, 2      # same numbers as behavior.py (box colours)
 RULE_TITLES = {
     E.EXIT_WITHOUT_PAYING: "EXIT WITHOUT A COMPLETED SALE",
@@ -47,10 +56,14 @@ RULE_TITLES = {
     E.CUSTOMER_HAND_IN_DRAWER: "CUSTOMER HAND IN CASH DRAWER",
     E.CUSTOMER_HAND_IN_CABINET: "CUSTOMER HAND IN CONTROLLED CABINET",
     E.LOITERING: "LONG STAY AT SHELVES",
+    E.STAFF_DRAWER_TO_BAG: "STAFF HAND: CASH DRAWER TO BAG",
+    E.STAFF_DRAWER_TO_POCKET: "STAFF HAND: CASH DRAWER TO POCKET",
+    E.DRAWER_WITHOUT_CUSTOMER: "CASH DRAWER OPENED WITH NO CUSTOMER",
+    E.STAFF_CABINET_TO_BAG: "STAFF HAND: CONTROLLED CABINET TO BAG",
+    E.STAFF_CABINET_TO_POCKET: "STAFF HAND: CONTROLLED CABINET TO POCKET",
+    E.HANDOVER_WITHOUT_DRAWER: "HANDOVER WITH NO CASH DRAWER STEP",
 }
-ROLE_PENDING, ROLE_CUSTOMER, ROLE_STAFF = "pending", "customer", "staff"
-ROLE_LABELS = {ROLE_PENDING: "staff?", ROLE_CUSTOMER: "customer", ROLE_STAFF: "staff"}
-HANDOVER, PAYMENT, CHANGE, PAID = "HANDOVER", "PAYMENT", "CHANGE", "PAID"
+SALE_STAGES = (HANDOVER, PAYMENT, CHANGE)
 
 Point = Tuple[float, float]
 
@@ -94,7 +107,7 @@ class TrackState:
     txn: Optional[Transaction] = None                       # customer's transaction in progress
     paid_at: Optional[float] = None                          # customer: when their last transaction completed
     # Customer rules
-    fired: set = field(default_factory=set)                 # rule event types already raised for this person
+    fired: Dict[E, float] = field(default_factory=dict)     # rule -> when it last fired for this person
     level: int = 0                                           # highest rule level raised (box colour)
     last_shelf: Optional[Tuple[float, str]] = None           # (t, shelf) of the last shelf contact
     last_conceal: Optional[Tuple[float, str, str]] = None    # (t, shelf, "bag"/"pocket"); cleared when put back
@@ -104,6 +117,14 @@ class TrackState:
     hand_in_cabinet: Held = field(default_factory=Held)
     shelf_time: float = 0.0                                  # seconds at the shelves since the last counter visit
     last_t: Optional[float] = None
+    # Staff rules
+    drawer_in_sale: bool = False                             # a sale was in progress when the hand went in
+    last_drawer: Optional[Tuple[float, str, bool]] = None    # (hand left at, drawer, sale in progress)
+    hand_in_cabinet_staff: Held = field(default_factory=Held)
+    cabinet_name: str = ""
+    last_cabinet: Optional[Tuple[float, str]] = None         # (hand left at, cabinet)
+    hand_in_bag: Held = field(default_factory=Held)
+    hand_in_pocket: Held = field(default_factory=Held)
 
 
 class PharmacyRules:
@@ -178,7 +199,8 @@ class PharmacyRules:
     # ------------------------------------------------------------------ main
     def update(self, tracking_result: TrackingResult, frame_width: int, frame_height: int, timestamp: float,
                analyzer: Optional[PharmacyBehaviorAnalyzer] = None,
-               behavior_events: Sequence[BehaviorEvent] = ()) -> List[BehaviorEvent]:
+               behavior_events: Sequence[BehaviorEvent] = (),
+               bag_boxes: Sequence[np.ndarray] = ()) -> List[BehaviorEvent]:
         """Advance every track by one frame. ``analyzer`` supplies the wrists it observed this frame and
         ``behavior_events`` its shelf / concealment events (for the exit rule)."""
         now = float(timestamp)
@@ -216,8 +238,20 @@ class PharmacyRules:
         for sid in (t for t in wrists if self.tracks[t].role == ROLE_STAFF):
             st = self.tracks[sid]
             in_drawer = self._point_in_any(wrists[sid], drawer_polys)
-            if st.hand_in_drawer.update(in_drawer is not None, now, cfg.wrist_debounce_sec) == "enter":
+            edge = st.hand_in_drawer.update(in_drawer is not None, now, cfg.wrist_debounce_sec)
+            if edge == "enter":
+                st.drawer_in_sale = self.transaction_stage(sid) in SALE_STAGES
                 self._on_drawer(sid, in_drawer, now, events)
+                if not any(t.at_counter.on for t in self.tracks.values() if t.role == ROLE_CUSTOMER):
+                    self._fire(sid, st, E.DRAWER_WITHOUT_CUSTOMER, cfg.drawer_without_customer, in_drawer, now,
+                               f"Staff #{sid} hand went into the cash drawer ({in_drawer}) while no customer was "
+                               f"at the counter", events)
+                st.last_drawer = (now, in_drawer, st.drawer_in_sale)
+            elif edge == "exit" and st.last_drawer is not None:
+                st.last_drawer = (now, st.last_drawer[1], st.last_drawer[2])    # window starts when the hand leaves
+            view = analyzer.person_view(sid) if analyzer is not None else None
+            self._staff_rules(sid, st, wrists[sid], view, tracking_result.tracked_persons[sid], cabinet_polys,
+                              bag_boxes, analyzer, now, events)
             on_counter = self._point_in_any(wrists[sid], counter_polys)
             if st.hand_on_counter.update(on_counter is not None, now, cfg.wrist_debounce_sec) == "enter":
                 self._on_counter_return(sid, now, events)
@@ -230,6 +264,81 @@ class PharmacyRules:
             if tr is not None and tr.role == ROLE_CUSTOMER and (tr.in_exit.on or tr.in_exit.since is not None):
                 self._check_exit(tid, tr, "the exit", now, events)    # left view through the exit
         return events
+
+    # ------------------------------------------------------------------ staff rules
+    def needs_bag_context(self, now: float) -> bool:
+        """True while bag positions matter for a staff rule: a staff hand is in / just left the drawer or cabinet."""
+        win = self.config.staff_conceal_window_sec
+        for tr in self.tracks.values():
+            if tr.role != ROLE_STAFF:
+                continue
+            if tr.hand_in_drawer.on or tr.hand_in_cabinet_staff.on:
+                return True
+            for last in (tr.last_drawer, tr.last_cabinet):
+                if last is not None and now - last[0] <= win:
+                    return True
+        return False
+
+    def _staff_rules(self, sid, st, wrists, view, person, cabinet_polys, bag_boxes, analyzer, now, events) -> None:
+        cfg = self.config
+        obs = view.observation if view else None
+        torso = getattr(obs, "torso_box", None)
+        reach = [p for p in wrists if torso is None or not (torso[0] <= p[0] <= torso[2] and torso[1] <= p[1] <= torso[3])]
+        cabinet = self._point_in_any(reach, cabinet_polys)
+        edge = st.hand_in_cabinet_staff.update(cabinet is not None, now, cfg.wrist_debounce_sec)
+        if edge == "enter":
+            st.cabinet_name = cabinet
+        elif edge == "exit":
+            st.last_cabinet = (now, st.cabinet_name)
+
+        # Bag: a wrist (also a partly hidden one) inside any handbag/backpack box - the staff member's bag may sit
+        # on a shelf behind them, not overlapping their own box.
+        expand = analyzer.config.bag_box_expand if analyzer is not None else 0.10
+        pts = [h.point or h.reach_point for h in (view.hands if view else [])]
+        in_bag = any(self._in_box(p, b, expand) for p in pts if p is not None for b in bag_boxes)
+        # Pocket: stricter than for customers (decision 6) - the elbow must be visible (and bent: in_pocket already
+        # rejects a straight arm when the elbow is seen) and the hand held there staff_pocket_hold_sec.
+        kps = person.keypoints
+        min_conf = analyzer.config.keypoint_min_conf if analyzer is not None else 0.35
+        in_pocket = any(h.in_pocket and kps is not None and kps[7 if h.side == "L" else 8][2] >= min_conf
+                        for h in (view.hands if view else []))
+        if st.hand_in_bag.update(in_bag, now, analyzer.config.bag_hold_sec if analyzer else 0.3) == "enter":
+            self._staff_transfer(sid, st, "bag", now, events)
+        if st.hand_in_pocket.update(in_pocket and not in_bag, now, cfg.staff_pocket_hold_sec) == "enter":
+            self._staff_transfer(sid, st, "pocket", now, events)
+
+    @staticmethod
+    def _in_box(p: Point, b: np.ndarray, expand: float) -> bool:
+        w, h = b[2] - b[0], b[3] - b[1]
+        return b[0] - w * expand <= p[0] <= b[2] + w * expand and b[1] - h * expand <= p[1] <= b[3] + h * expand
+
+    def _staff_transfer(self, sid, st, target: str, now: float, events) -> None:
+        cfg = self.config
+        win = cfg.staff_conceal_window_sec
+        what = "a handbag/backpack" if target == "bag" else "the hip/pocket"
+        if st.last_drawer is not None and not st.hand_in_drawer.on and now - st.last_drawer[0] <= win:
+            _, drawer, in_sale = st.last_drawer
+            if not in_sale and self.transaction_stage(sid) not in SALE_STAGES:
+                rule, level = ((E.STAFF_DRAWER_TO_BAG, cfg.drawer_to_bag) if target == "bag"
+                               else (E.STAFF_DRAWER_TO_POCKET, cfg.drawer_to_pocket))
+                self._fire(sid, st, rule, level, drawer, now,
+                           f"Staff #{sid} hand went from the cash drawer ({drawer}) to {what} "
+                           f"{now - st.last_drawer[0]:.1f}s later, no transaction in progress", events)
+        if st.last_cabinet is not None and not st.hand_in_cabinet_staff.on and now - st.last_cabinet[0] <= win:
+            cabinet = st.last_cabinet[1]
+            rule, level = ((E.STAFF_CABINET_TO_BAG, cfg.cabinet_to_bag) if target == "bag"
+                           else (E.STAFF_CABINET_TO_POCKET, cfg.cabinet_to_pocket))
+            self._fire(sid, st, rule, level, cabinet, now,
+                       f"Staff #{sid} hand went from the controlled cabinet ({cabinet}) to {what} "
+                       f"{now - st.last_cabinet[0]:.1f}s later", events)
+
+    def _handover_without_drawer(self, cid: int, t: "Transaction", now: float, events) -> None:
+        st = self.tracks.get(t.staff)
+        if st is None:
+            return
+        self._fire(t.staff, st, E.HANDOVER_WITHOUT_DRAWER, self.config.handover_without_drawer, t.zone, now,
+                   f"Staff #{t.staff} handed something to customer #{cid} over {t.zone} and did not go to the cash "
+                   f"drawer within {self.config.payment_window_sec:.0f}s", events)
 
     # ------------------------------------------------------------------ customer rules
     def _note_shelf_events(self, behavior_events: Sequence[BehaviorEvent]) -> None:
@@ -279,6 +388,7 @@ class PharmacyRules:
                 self._fire(tid, tr, E.LOITERING, cfg.loitering, obs.near_zones[0], now,
                            f"Customer #{tid} has been at the shelves for {tr.shelf_time / 60:.0f} min "
                            f"without going to the counter", events)
+                tr.shelf_time = 0.0
 
     def _check_exit(self, tid, tr, exit_zone, now, events) -> None:
         cfg = self.config
@@ -292,9 +402,10 @@ class PharmacyRules:
 
     def _fire(self, tid, tr, rule, level: str, zone: str, now: float, reason: str, events) -> None:
         """Raise a rule once per person at its configured level (off / REVIEW / ALARM)."""
-        if level == "off" or rule in tr.fired:
+        last = tr.fired.get(rule)
+        if level == "off" or (last is not None and now - last < self.config.rule_rearm_sec):
             return
-        tr.fired.add(rule)
+        tr.fired[rule] = now
         alarm = level == "ALARM"
         tr.level = max(tr.level, LEVEL_ALERT if alarm else LEVEL_REVIEW)
         events.append(BehaviorEvent(
@@ -388,6 +499,7 @@ class PharmacyRules:
                                           f"Transaction: handover between customer #{cid} and staff #{t.staff}, "
                                           f"but no cash drawer step within {cfg.payment_window_sec:.0f}s."))
                 tr.txn = None
+                self._handover_without_drawer(cid, t, now, events)
             elif t.stage == PAYMENT and (now - t.payment_t > cfg.change_window_sec or not tr.at_counter.on):
                 self._finish(cid, tr, now, events)
 
@@ -398,6 +510,7 @@ class PharmacyRules:
             events.append(self._event(E.TRANSACTION_ABANDONED, cid, t.zone, now,
                                       f"Transaction: customer #{cid} left after the handover, before any cash "
                                       f"drawer step."))
+            self._handover_without_drawer(cid, t, now, events)
             return
         tr.paid_at = now
         how = "with change" if t.stage == CHANGE else ("customer left the counter" if left or not tr.at_counter.on

@@ -197,7 +197,8 @@ class PharmaGuardPipeline:
         #     while a hand is at / just left a shelf - the only time bag positions can affect the score.
         objects_ms = 0.0
         if self.object_detector is not None:
-            wanted = (not self.config.objects.on_demand) or self.behavior_analyzer.needs_bag_context(ts)
+            wanted = ((not self.config.objects.on_demand) or self.behavior_analyzer.needs_bag_context(ts)
+                      or self.pharmacy.needs_bag_context(ts))
             if not wanted:
                 self.bag_boxes = []
                 self.bag_confs = []
@@ -224,7 +225,7 @@ class PharmaGuardPipeline:
         behavior_events = self.behavior_analyzer.analyze(
             tracking_result, frame_width=w, frame_height=h, timestamp=ts, bag_boxes=self.bag_boxes)
         behavior_events += self.pharmacy.update(tracking_result, w, h, ts, analyzer=self.behavior_analyzer,
-                                                behavior_events=behavior_events)
+                                                behavior_events=behavior_events, bag_boxes=self.bag_boxes)
         t_beh_end = time.perf_counter()
         behavior_ms = (t_beh_end - t_beh_start) * 1000.0
 

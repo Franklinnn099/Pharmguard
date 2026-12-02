@@ -155,7 +155,7 @@ def test_customer_hand_in_drawer_alarms_but_staff_hand_does_not():
     ev = rule_events(run_scene([cu], [COUNTER, STAFF_AREA, NEAR_DRAWER]), E.CUSTOMER_HAND_IN_DRAWER)
     assert [e.severity for e in ev] == ["ALERT"] and "cash drawer" in ev[0].reasons[0]
     st = Actor(1, BEHIND, [Seg(4.0), Seg(1.0, lw=(440.0, 320.0)), Seg(1.0)])
-    assert run_scene([st], [COUNTER, STAFF_AREA, NEAR_DRAWER]).alerts() == []
+    assert not rule_events(run_scene([st], [COUNTER, STAFF_AREA, NEAR_DRAWER]), E.CUSTOMER_HAND_IN_DRAWER)
 
 
 def test_customer_hand_in_cabinet_alarms():
