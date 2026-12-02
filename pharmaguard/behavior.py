@@ -120,6 +120,7 @@ class PersonView:
     level: int
     hands: List[HandObservation]
     observation: Optional[PersonObservation]
+    role: str = ""          # "staff" / "customer" / "staff?" from the pharmacy rules ("" = no roles in use)
 
     @property
     def level_name(self) -> str:

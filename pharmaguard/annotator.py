@@ -149,7 +149,9 @@ class SecurityAnnotator:
 
             if self.config.show_labels:
                 tag = {1: " REVIEW", 2: " ALERT"}.get(level, "")
-                label_text = f"ID #{tid} | {score:.2f}{tag}" if view is not None else f"ID #{tid}"
+                role = getattr(view, "role", "")
+                who = f"ID #{tid} {role}" if role else f"ID #{tid}"
+                label_text = f"{who} | {score:.2f}{tag}" if view is not None else who
                 font, scale, thickness = cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1
                 t_size = cv2.getTextSize(label_text, font, scale, thickness)[0]
                 lbl_y1 = max(35, y1)

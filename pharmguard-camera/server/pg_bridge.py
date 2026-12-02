@@ -266,7 +266,8 @@ class PharmaGuardBridge:
             level = int(entry.get("level", 0))
             dets.append({
                 "x1": x1, "y1": y1, "x2": x2, "y2": y2,
-                "label": f"person #{int(tid)}",
+                "label": f"person #{int(tid)}" + (f" · {entry['role']}" if entry.get("role") else ""),
+                "role": str(entry.get("role", "")),
                 "conf": float(entry.get("conf", 0.0)),
                 "alert": level >= LEVEL_REVIEW,          # REVIEW or ALERT = suspicious, for staff review
                 "level": LEVEL_NAMES.get(level, "NORMAL"),

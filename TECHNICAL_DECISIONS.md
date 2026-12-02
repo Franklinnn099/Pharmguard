@@ -784,3 +784,13 @@ tab: Zone type dropdown). The camera server's `validate_zones` keeps the type, r
 (was 8: two shelves plus the five other areas need 7). **Only `shelf` zones feed the existing shelf-contact /
 concealment engine** (`behavior.py`): a hand over the counter or in the drawer is not browsing evidence, and the counter
 must not turn a paid customer's bagging into "shelf -> bag". The other types are used by the pharmacy rules (next steps).
+
+**Step 3: roles** (`pharmaguard/pharmacy.py`, `PharmacyRules`, config section `pharmacy:`). Runs after the behaviour
+engine each frame. A person is "in" an area zone when `area_min_overlap` (0.40) of their box lies inside it. A track
+becomes **staff** after `staff_after_sec` (3 s) in a `staff_area`, **only if it was never seen outside the staff area
+first** (owner decision 2: otherwise a customer standing behind the counter for 3 s would turn into staff instead of
+raising the alarm in step 5). Seen outside the staff area = **customer** for life; staff stay staff for life of the
+track; a new track only ever seen in the staff area, for under 3 s, is **pending** ("staff?"). No staff area drawn =
+everyone is a customer. The role is on the box label (laptop overlay `ID #3 staff | 0.00`, phone `person #3 · staff`).
+**Limit:** roles live with the track: a person the tracker loses for more than `lost_track_seconds` (2 s) comes back
+as a new track and is re-classified from where they are; a staff member who enters from the shop door is a customer.

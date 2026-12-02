@@ -251,6 +251,20 @@ class BehaviorConfig(BaseModel):
                     "(bag/pocket transfers, exit) has decayed below this; browsing evidence is ignored here.")
 
 
+class PharmacyConfig(BaseModel):
+    """Pharmacy layout rules (zone types other than 'shelf'). All times are seconds of FRAME time, never frames.
+
+    These rules flag behaviour for STAFF REVIEW. They do not establish theft or intent.
+    """
+    area_min_overlap: float = Field(default=0.40, gt=0.0, le=1.0,
+        description="A person is 'in' an area zone (staff area, counter, exit) when at least this fraction of their "
+                    "box lies inside it. Draw the staff area over where staff bodies appear in the picture.")
+    staff_after_sec: float = Field(default=3.0, ge=0.0,
+        description="A person becomes STAFF after this long in the staff area, but only if they were never seen as a "
+                    "customer first (on the shop floor, at a shelf, at the exit). Staff keep the role for the life "
+                    "of their track; everyone else is a customer.")
+
+
 class AlertConfig(BaseModel):
     """Alert generation and throttling configuration."""
     cooldown_seconds: float = Field(
@@ -352,6 +366,7 @@ class PharmaGuardConfig(BaseModel):
     objects: ObjectDetectorConfig = Field(default_factory=ObjectDetectorConfig)
     items: ItemDetectorConfig = Field(default_factory=ItemDetectorConfig)
     behavior: BehaviorConfig = Field(default_factory=BehaviorConfig)
+    pharmacy: PharmacyConfig = Field(default_factory=PharmacyConfig)
     alert: AlertConfig = Field(default_factory=AlertConfig)
     display: DisplayConfig = Field(default_factory=DisplayConfig)
     stream: StreamConfig = Field(default_factory=StreamConfig)

@@ -19,7 +19,8 @@ from pharmaguard.config import PharmaGuardConfig, DetectorConfig, ShelfZone
 from pharmaguard.detector import BaseDetector, YOLODetector, DetectionResult, make_item_detector
 from pharmaguard.object_scan import AsyncObjectScanner, ScannedObject, visible
 from pharmaguard.tracker import ByteTrackerWrapper, TrackingResult, TrackedPerson
-from pharmaguard.behavior import PharmacyBehaviorAnalyzer, BehaviorEvent
+from pharmaguard.behavior import PharmacyBehaviorAnalyzer, BehaviorEvent, PersonView
+from pharmaguard.pharmacy import PharmacyRules
 from pharmaguard.alerts import AlertManager, SecurityAlert
 from pharmaguard.alarm import AlarmController
 from pharmaguard.storage import EventStore
@@ -78,6 +79,7 @@ class PharmaGuardPipeline:
         self.detector = detector or YOLODetector(self.config.detector)
         self.tracker = ByteTrackerWrapper(self.config.tracker)
         self.behavior_analyzer = PharmacyBehaviorAnalyzer(self.config.zones, self.config.behavior)
+        self.pharmacy = PharmacyRules(self.config.zones, self.config.pharmacy)
         self.object_detector: Optional[BaseDetector] = None
         if self.config.objects.enabled:
             oc = self.config.objects
@@ -220,6 +222,7 @@ class PharmaGuardPipeline:
         t_beh_start = time.perf_counter()
         behavior_events = self.behavior_analyzer.analyze(
             tracking_result, frame_width=w, frame_height=h, timestamp=ts, bag_boxes=self.bag_boxes)
+        behavior_events += self.pharmacy.update(tracking_result, w, h, ts)
         t_beh_end = time.perf_counter()
         behavior_ms = (t_beh_end - t_beh_start) * 1000.0
 
@@ -248,7 +251,7 @@ class PharmaGuardPipeline:
         annotated_bgr = self.annotator.draw_bags(annotated_bgr, self.bag_boxes)
         annotated_bgr = self.annotator.draw_items(annotated_bgr, visible(self.items, self.config.items.show))
         annotated_bgr = self.annotator.draw_tracked_persons(
-            annotated_bgr, tracking_result, views=self.behavior_analyzer.person_view)
+            annotated_bgr, tracking_result, views=self.person_view)
 
         # HUD shows the previous frame's measured figures (this frame's are not final yet).
         tele = self.telemetry.snapshot()
@@ -315,6 +318,13 @@ class PharmaGuardPipeline:
         self.last_output = output
         return output
 
+    def person_view(self, tid: int) -> Optional[PersonView]:
+        """Behaviour view of a person plus their pharmacy role (label shown on the box)."""
+        view = self.behavior_analyzer.person_view(tid)
+        if view is not None:
+            view.role = self.pharmacy.role_label(tid)
+        return view
+
     def _overlay_payload(self, tracking_result, zone_activity: Dict[str, Any], w: int, h: int) -> Dict[str, Any]:
         """What the annotator draws, as plain data in normalized [0, 1] coordinates. The fast stream's
         smooth mode draws this over the browser's live video instead of downloading annotated frames."""
@@ -330,7 +340,9 @@ class PharmaGuardPipeline:
             entry: Dict[str, Any] = {"id": int(tid), "box": [nx(x1), ny(y1), nx(x2), ny(y2)],
                                      "conf": round(float(person.confidence), 3),
                                      "occluded": person.frames_lost > 0, "in_shelf": bool(person.in_shelf_zone)}
-            view = self.behavior_analyzer.person_view(tid)
+            view = self.person_view(tid)
+            if view is not None and view.role:
+                entry["role"] = view.role
             if view is not None and person.frames_lost == 0:
                 entry["level"], entry["score"] = int(view.level), float(view.score)
                 hands = []
@@ -444,6 +456,7 @@ class PharmaGuardPipeline:
             new = list(zones)
             self.config.zones = new
             self.behavior_analyzer.zones = new
+            self.pharmacy.zones = new
         self.event_manager.log(category="SYSTEM", message=f"Monitoring zones updated: {[z.name for z in zones]}")
         if self.store is not None:
             self.store.audit("ZONES_UPDATED", None, {"zones": [z.model_dump() for z in zones]})
@@ -474,6 +487,7 @@ class PharmaGuardPipeline:
         with self._lock:
             self.tracker.reset()
             self.behavior_analyzer.reset()
+            self.pharmacy.reset()
             self.bag_boxes = []
             self.bag_confs = []
             self.items = []
