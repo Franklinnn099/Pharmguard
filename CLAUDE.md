@@ -27,6 +27,8 @@ pharmguard/
 ├── benchmark.py                    # Server-side compute benchmark (incl. return-frame encode)
 ├── docs/AUDIT_2026-11-19.md        # Takeover audit: verified defects, measurements, risks
 ├── docs/DEMO_STAGING.md            # Camera placement, zone setup, staged scenario protocol
+├── docs/PHARMACY_RULES.md          # Pharmacy rules: list, camera needs, camera position, limits, staging script
+├── start_demo.bat                  # One-click local CPU demo: camera server (HTTPS) + dashboard, one QR picture
 ├── docs/RUN_GUIDE.md               # 1 Dec demo run guide (laptop camera server + iPhone); Colab = GPU evidence
 ├── configs/demo_shelf.yaml         # Demo zones/thresholds (pass with --config)
 ├── tools/e2e_benchmark.py          # Browser-equivalent HTTP round-trip benchmark (run from laptop)
@@ -40,6 +42,8 @@ pharmguard/
 │   ├── tracker.py                  # ByteTrack + time-scaled Kalman + motion fallback gate
 │   ├── interaction.py              # Per-frame hand geometry: wrist in shelf / pocket / bag (stateless)
 │   ├── behavior.py                 # Temporal sequences, decaying suspicion score, incident latching
+│   ├── pharmacy.py                 # Zone-typed rules: roles, counter transactions, customer/staff/area rules
+│   ├── scene.py                    # Camera tampering, after hours, knife (off), person on the floor
 │   ├── alerts.py                   # AlertManager (throttling, severity grading, JSONL logging)
 │   ├── alarm.py                    # AlarmController: sound once per incident, ack/reset/test, audit
 │   ├── storage.py                  # SQLite EventStore (events, audit, review, retention, Drive mirror)
@@ -83,6 +87,8 @@ pharmguard/
     ├── test_fast_stream.py         # Fast stream ordering, login, real server round trip
     ├── test_phone_cameras.py       # Phone-camera server: WS protocol, routes, per-camera real pipeline, dashboard tab
     ├── test_colab_notebook.py      # Static checks on the Colab notebook (Option 1 fixes, Option 2 cells)
+    ├── pharmacy_scenarios.py       # Multi-person scripted scenes at any fps for the pharmacy rules
+    ├── test_pharmacy_*.py          # Zone types, roles, transactions, customer/staff/extra rules, config, normal day
     └── conftest.py                 # Redirects alert log so tests never touch logs/
 ```
 
