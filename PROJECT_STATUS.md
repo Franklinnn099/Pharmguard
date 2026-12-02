@@ -17,6 +17,7 @@ facing a **mock shelf**. Colab is GPU evidence only (TECHNICAL_DECISIONS §22). 
 | Capability | How verified |
 |---|---|
 | Real HTTP frame round trip (upload → pipeline → JPEG → download) | `tests/test_stream_pipeline.py::test_live_server_http_round_trip_returns_annotated_jpeg` + `tools/e2e_benchmark.py` against a local server |
+| Redesigned monitoring screens (`/monitor`, Phone cameras tab, Live monitor) | Viewed in Chrome against a mock camera API (alarm + review + slow camera states) and a live dashboard, 2026-12-02; 347 tests pass. Not yet seen with a real phone feed |
 | Person detection on real imagery | Sample photo: ≥2 people detected and tracked (`test_pipeline_on_real_people_image_downscaled`) |
 | Server-side downscale of HD frames to 640 wide | Unit tests (RGB/RGBA/grey 1280x720 → 640x360) |
 | End-to-end FPS/latency telemetry and NO SIGNAL detection | Deterministic fake-clock tests; displayed on dashboard |

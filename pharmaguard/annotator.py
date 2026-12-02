@@ -52,20 +52,19 @@ class SecurityAnnotator:
                 fill_color = border_color = TYPE_COLORS.get(ztype, border_color)
 
             cv2.fillPoly(overlay, [pts], fill_color)
-            cv2.polylines(frame, [pts], isClosed=True, color=border_color, thickness=2, lineType=cv2.LINE_AA)
+            cv2.polylines(frame, [pts], isClosed=True, color=border_color, thickness=1, lineType=cv2.LINE_AA)
 
-            top_pt = pts[0]
-            label = {"CONTACT": "HAND CONTACT", "PRESENCE": "PERSON AT SHELF", "IDLE": "CLEAR"}.get(state, state)
-            status_text = f"ZONE: {zone.name} [{label}]" if ztype == "shelf" else f"{ztype.upper()}: {zone.name}"
-            text_size = cv2.getTextSize(status_text, cv2.FONT_HERSHEY_SIMPLEX, 0.45, 1)[0]
-            badge_x = max(10, min(w - text_size[0] - 14, top_pt[0]))
-            badge_y = max(40, top_pt[1] - 8)
-            cv2.rectangle(frame, (badge_x - 4, badge_y - text_size[1] - 4),
-                          (badge_x + text_size[0] + 4, badge_y + 4), (30, 30, 30), -1)
-            cv2.putText(frame, status_text, (badge_x, badge_y), cv2.FONT_HERSHEY_SIMPLEX, 0.45,
-                        border_color, 1, lineType=cv2.LINE_AA)
+            # Small name tag inside the zone's top-left corner; the colour carries the state.
+            status_text = zone.name + (" - hand in" if ztype == "shelf" and state == "CONTACT" else "")
+            text_size = cv2.getTextSize(status_text, cv2.FONT_HERSHEY_SIMPLEX, 0.4, 1)[0]
+            badge_x = max(4, min(w - text_size[0] - 8, int(pts[:, 0].min()) + 4))
+            badge_y = max(40, int(pts[:, 1].min()) + text_size[1] + 6)
+            cv2.rectangle(frame, (badge_x - 3, badge_y - text_size[1] - 3),
+                          (badge_x + text_size[0] + 3, badge_y + 3), border_color, -1)
+            cv2.putText(frame, status_text, (badge_x, badge_y), cv2.FONT_HERSHEY_SIMPLEX, 0.4,
+                        (15, 15, 15), 1, lineType=cv2.LINE_AA)
 
-        alpha = 0.22
+        alpha = 0.15
         cv2.addWeighted(overlay, alpha, frame, 1 - alpha, 0, frame)
         return frame
 
@@ -114,7 +113,6 @@ class SecurityAnnotator:
 
             view = views(tid) if views else None
             level = getattr(view, "level", 0)
-            score = getattr(view, "score", 0.0)
             box_color = level_colors.get(level, level_colors[0])
             if level == 0 and person.in_shelf_zone:
                 box_color = (0, 140, 255)
@@ -123,24 +121,12 @@ class SecurityAnnotator:
             x1, y1, x2, y2 = [int(v) for v in person.current_box]
 
             if self.config.show_track_traces and len(person.trajectory) > 1:
-                pts = np.array(person.trajectory, dtype=np.int32).reshape((-1, 1, 2))
-                cv2.polylines(frame, [pts], isClosed=False, color=box_color, thickness=2, lineType=cv2.LINE_AA)
+                pts = np.array(person.trajectory[-12:], dtype=np.int32).reshape((-1, 1, 2))
+                cv2.polylines(frame, [pts], isClosed=False, color=box_color, thickness=1, lineType=cv2.LINE_AA)
 
             if self.config.show_boxes:
                 thick = self.config.box_thickness + (2 if level == 2 else 0)
                 cv2.rectangle(frame, (x1, y1), (x2, y2), box_color, thick, lineType=cv2.LINE_AA)
-
-            # Pocket regions (thin magenta circles) so the operator can see where "pocket" is; or a warning
-            # when the hips are not detected (then pocket detection cannot work).
-            obs = getattr(view, "observation", None)
-            if obs is not None and obs.has_pose:
-                if obs.hips_visible:
-                    for pb in obs.pocket_boxes:
-                        cv2.rectangle(frame, (int(pb[0]), int(pb[1])), (int(pb[2]), int(pb[3])), (200, 0, 200), 1,
-                                      lineType=cv2.LINE_AA)
-                else:
-                    cv2.putText(frame, "hips not visible: pocket check off", (x1 + 4, min(y2 - 6, frame.shape[0] - 6)),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 200, 255), 1, lineType=cv2.LINE_AA)
 
             # Wrists: green = free, orange = in shelf, magenta = at pocket/bag.
             # A hollow marker is a low-confidence wrist used only for the pocket/bag test.
@@ -160,13 +146,9 @@ class SecurityAnnotator:
                 cv2.circle(frame, (int(hand.point[0]), int(hand.point[1])), 6, (255, 255, 255), 1, lineType=cv2.LINE_AA)
 
             if self.config.show_labels:
-                tag = {1: " REVIEW", 2: " ALERT"}.get(level, "")
                 role = getattr(view, "role", "")
-                who = f"ID #{tid} {role}" if role else f"ID #{tid}"
-                txn = getattr(view, "transaction", "")
-                tag += f" | {txn}" if txn else ""
-                label_text = f"{who} | {score:.2f}{tag}" if view is not None else who
-                font, scale, thickness = cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1
+                label_text = f"#{tid} {role}".strip() + {1: "  REVIEW", 2: "  ALERT"}.get(level, "")
+                font, scale, thickness = cv2.FONT_HERSHEY_SIMPLEX, 0.45, 1
                 t_size = cv2.getTextSize(label_text, font, scale, thickness)[0]
                 lbl_y1 = max(35, y1)
                 cv2.rectangle(frame, (x1, lbl_y1 - t_size[1] - 8), (x1 + t_size[0] + 10, lbl_y1), label_bg, -1)

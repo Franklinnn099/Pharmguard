@@ -146,6 +146,12 @@ def _resolve_model(name: str) -> str:
     return name
 
 
+def _alert_json(a: Any) -> Dict[str, Any]:
+    """One alert for the monitor pages: what, who, where, when and the plain-English reasons."""
+    return {"title": a.title, "message": a.message, "track_id": a.tracker_id, "time": a.timestamp_iso,
+            "zone": a.zone_name, "severity": a.severity, "reasons": list(a.reasons[:4])}
+
+
 class PharmaGuardBridge:
     """Per-camera PharmaGuard pipelines with shared, lock-protected models."""
 
@@ -307,8 +313,8 @@ class PharmaGuardBridge:
                 "volume": p.config.alarm.volume,
                 # the webcam strip's banner, word for word (no id: must not shadow the dashboard's #pg-alarm)
                 "banner_html": format_alarm_html(s, p.config.alarm.volume, elem_id=""),
-                "active": [{"title": a.title, "message": a.message, "track_id": a.tracker_id,
-                            "time": a.timestamp_iso} for a in s.active_alerts]}
+                "active": [_alert_json(a) for a in s.active_alerts],
+                "latest_review": _alert_json(s.latest_review) if s.latest_review is not None else None}
 
     # ------------------------------------------------------------------ zones (per camera)
     def get_zones(self, camera_id: str) -> Dict[str, Any]:

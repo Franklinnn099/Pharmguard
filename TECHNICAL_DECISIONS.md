@@ -895,3 +895,14 @@ checks wait, `tamper_min_visible`), the reference is taken from a view without p
 if someone never leaves), and dark / blank are checked without needing a reference.
 `test_fast_stream.py::test_live_server_watch_requires_login_and_shows_the_phone_stream` failed once in a full run under
 load and passed alone with and without this change (timing-sensitive live-server test).
+
+**Monitoring UI redesign 2026-12-02 (owner: "video too small, alerts hard to notice, cluttered, looks dated").**
+One control-room look across the camera server `/monitor`, the dashboard Phone cameras tab and the Live monitor tab
+(Windows fonts Bahnschrift / Cascadia Mono, so it works offline; green = live, amber = review, red = alarm).
+`/monitor`: the selected camera fills the screen, a side rail lists cameras and the alerts of this session, a full-width
+flashing banner shows the worst alarm/review with its **reasons** and Acknowledge / Reset, plus an opt-in siren.
+`/api/cameras` alarm now carries `reasons`, `zone`, `severity` per alert and `latest_review` (`banner_html` kept).
+Video overlay decluttered (display only; detection, rules and thresholds unchanged): person tag is `#id role` plus
+REVIEW/ALERT only when flagged (score number removed), zone tag is the zone name (+ "hand in" on contact), pocket boxes
+and "hips not visible" debug text removed, trails 1 px / last 12 points. Dashboard: full width, video column wider,
+alerts listed first, latency / IDs / event timeline folded into "Diagnostics".

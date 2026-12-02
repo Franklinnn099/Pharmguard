@@ -1,54 +1,212 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Camera monitor · PharmGuard</title>
+<title>Monitor · PharmGuard</title>
 <style>
-  :root{color-scheme:dark}
-  body{margin:0;background:#0b0f17;color:#e2e8f0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-  header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;padding:14px 16px;border-bottom:1px solid #1e293b}
-  h1{font-size:18px;margin:0} .muted{color:#94a3b8;font-size:13px}
-  #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:14px;padding:16px}
-  .tile{background:#111827;border:1px solid #334155;border-radius:8px;overflow:hidden}
-  .tile.alert{border-color:#ef4444;box-shadow:0 0 0 2px #ef4444}
-  .tile img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#000}
-  .meta{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;font-size:13px;flex-wrap:wrap}
-  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:#64748b}
-  .on .dot{background:#22c55e} .badge{padding:1px 6px;border-radius:4px;font-weight:600}
-  .badge.ALERT,.badge.ACTIVE{background:#ef4444;color:#fff} .badge.REVIEW{background:#f59e0b;color:#111}
-  .slow{background:#eab308;color:#1c1300;font-weight:700;padding:6px 10px;font-size:13px}
-  .empty{padding:32px 16px;color:#94a3b8}
-  a{color:#38bdf8}
+  /* Control-room look. Fonts ship with Windows (works offline on the shop hotspot); others fall back. */
+  :root{color-scheme:dark;
+    --bg:#0c0d0f;--panel:#141619;--line:#24272c;--ink:#e8e6e1;--dim:#8b8f96;
+    --live:#3ddc84;--review:#ffb020;--alarm:#ff3b30;
+    --disp:"Bahnschrift","DIN Alternate","Barlow Semi Condensed","Arial Narrow",sans-serif;
+    --mono:"Cascadia Mono","Consolas","SF Mono",ui-monospace,monospace}
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 var(--disp);display:flex;flex-direction:column}
+  header{display:flex;align-items:center;gap:18px;padding:0 18px;height:52px;border-bottom:1px solid var(--line);flex:none}
+  .brand{font-weight:700;letter-spacing:.14em;text-transform:uppercase;font-size:15px}
+  .brand b{color:var(--live)}
+  .clock{font-family:var(--mono);color:var(--dim);font-size:13px}
+  .info{color:var(--dim);font-size:12px;margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  button{font:600 13px var(--disp);letter-spacing:.04em;border:1px solid var(--line);background:var(--panel);color:var(--ink);
+    padding:8px 14px;border-radius:4px;cursor:pointer}
+  button:hover{border-color:var(--dim)} button:focus-visible{outline:2px solid var(--live);outline-offset:2px}
+  #sound[data-on="1"]{border-color:var(--live);color:var(--live)}
+
+  /* Alert banner: hidden while all quiet */
+  #banner{display:none;align-items:flex-start;gap:18px;padding:14px 18px;flex:none;border-bottom:1px solid var(--line)}
+  #banner.alarm{display:flex;background:var(--alarm);color:#fff;animation:pulse 1s steps(2) infinite}
+  #banner.ack{display:flex;background:#5a1410;color:#ffd9d6}
+  #banner.review{display:flex;background:#2b2108;color:var(--review);border-bottom-color:var(--review)}
+  @keyframes pulse{50%{background:#b3150c}}
+  @media (prefers-reduced-motion:reduce){#banner.alarm{animation:none}}
+  #banner .what{font-size:22px;font-weight:700;letter-spacing:.02em;text-transform:uppercase}
+  #banner .why{margin:4px 0 0;padding-left:18px;font-size:14px}
+  #banner .note{font-size:12px;opacity:.8;margin-top:4px}
+  #banner .acts{margin-left:auto;display:flex;gap:8px;flex:none}
+  #banner .acts button{background:#fff;color:#111;border:0;padding:10px 16px}
+  #banner .acts button.sec{background:transparent;color:inherit;border:1px solid currentColor}
+
+  main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 340px;min-height:0}
+  @media (max-width:900px){main{grid-template-columns:1fr}}
+  #stage{position:relative;background:#000;display:flex;align-items:center;justify-content:center;min-height:300px;overflow:hidden}
+  #stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}
+  #stage .tag{position:absolute;left:14px;top:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
+    background:rgba(0,0,0,.6);padding:4px 10px;border-radius:3px;font-size:13px}
+  #stage.hot{box-shadow:inset 0 0 0 4px var(--alarm)}
+  .warn{position:absolute;left:0;right:0;bottom:0;background:var(--review);color:#1a1200;font-weight:700;padding:8px 14px;font-size:13px}
+  .empty{color:var(--dim);padding:40px;text-align:center;font-size:16px} .empty a{color:var(--live)}
+
+  aside{border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;overflow:auto}
+  aside h2{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim);margin:16px 16px 8px;font-weight:600}
+  .cam{display:grid;grid-template-columns:96px 1fr;gap:10px;margin:0 12px 8px;padding:8px;border:1px solid var(--line);
+    border-radius:4px;background:var(--panel);cursor:pointer;text-align:left;width:calc(100% - 24px);font-weight:400}
+  .cam.sel{border-color:var(--ink)} .cam.hot{border-color:var(--alarm)} .cam.rv{border-color:var(--review)}
+  .cam img{width:96px;aspect-ratio:4/3;object-fit:cover;background:#000;border-radius:2px}
+  .cam .nm{font-weight:700;font-size:15px;letter-spacing:.04em}
+  .cam .st{font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:2px}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#555;margin-right:6px;vertical-align:1px}
+  .on .dot{background:var(--live)}
+  .chip{display:inline-block;font:700 10px var(--disp);letter-spacing:.1em;padding:2px 6px;border-radius:2px;margin-top:4px}
+  .chip.al{background:var(--alarm);color:#fff} .chip.rv{background:var(--review);color:#1a1200}
+  .cam .links{font-size:12px;margin-top:4px} .cam a{color:var(--dim)}
+  #log{list-style:none;margin:0;padding:0 12px 16px}
+  #log li{border-left:3px solid var(--review);padding:6px 10px;margin-bottom:6px;background:var(--panel);font-size:13px}
+  #log li.al{border-left-color:var(--alarm)}
+  #log .t{font-family:var(--mono);font-size:11px;color:var(--dim)}
+  #log .r{color:var(--dim);font-size:12px}
+  #log .none{border:0;background:none;color:var(--dim);padding:0 4px}
 </style></head>
 <body>
-<header><h1>PharmGuard camera monitor</h1><span class="muted" id="info">connecting…</span></header>
-<div id="grid"></div>
+<header>
+  <div class="brand">Pharm<b>Guard</b> · Monitor</div>
+  <div class="clock" id="clock"></div>
+  <div class="info" id="info">connecting…</div>
+  <button id="sound" data-on="0" title="Browsers block sound until you click. Turn on to hear the alarm.">Sound off</button>
+</header>
+<div id="banner" role="alert" aria-live="assertive"></div>
+<main>
+  <section id="stage"><div class="empty">Connecting…</div></section>
+  <aside>
+    <h2>Cameras</h2><div id="cams"></div>
+    <h2>Alerts this session</h2><ul id="log"><li class="none">None yet.</li></ul>
+  </aside>
+</main>
 <script>
-const grid = document.getElementById('grid'), info = document.getElementById('info');
-const tiles = {};
-function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-async function poll(){
-  try{
-    const r = await fetch('/api/cameras',{cache:'no-store'}); const j = await r.json();
-    info.textContent = `detector: ${j.detector} (${j.model}) · ${j.cameras.length} camera(s)`;
-    if(!j.cameras.length){grid.innerHTML = `<div class="empty">No cameras yet. Pair a phone at <a href="/pair">/pair</a>.</div>`; for(const k in tiles) delete tiles[k]; return;}
-    else if(grid.querySelector('.empty')) grid.innerHTML='';
-    for(const c of j.cameras){
-      let t = tiles[c.camera_id];
-      if(!t){ t = document.createElement('div'); t.className='tile';
-        t.innerHTML = `<img alt="Camera ${esc(c.camera_id)}" src="/view/${encodeURIComponent(c.camera_id)}"><div class="slow" hidden></div><div class="meta"></div>`;
-        grid.appendChild(t); tiles[c.camera_id]=t; }
-      const st = (c.alarm && c.alarm.state) || 'IDLE';
-      const hot = c.flagged>0 || /ACTIVE|ALERT/.test(st);
-      t.classList.toggle('alert', hot);
-      const slow = t.querySelector('.slow'); slow.hidden = !c.slow;
-      slow.textContent = `⚠ ${c.fps} fps: too slow for reliable detection (need 5+). Check Wi-Fi / move closer to the router.`;
-      t.querySelector('.meta').innerHTML =
-        `<span class="${c.connected?'on':''}"><span class="dot"></span><strong>${esc(c.camera_id)}</strong> ${c.connected?'live':'offline'}</span>`+
-        `<span>${c.fps} fps · ${c.persons} person(s)${c.flagged?` · <span class="badge REVIEW">${c.flagged} for staff review</span>`:''}`+
-        `${st!=='IDLE'?` · <span class="badge ${esc(st)}">${esc(st)}</span>`:''}`+
-        ` · <a href="/zones/${encodeURIComponent(c.camera_id)}">Zones</a></span>`;
-    }
-  }catch(e){ info.textContent = 'server unreachable'; }
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const hm = iso => String(iso || '').slice(11, 19) || String(iso || '').slice(-8);
+let selected = null, cams = {}, logged = new Set(), sel = null;
+setInterval(() => $('clock').textContent = new Date().toLocaleTimeString(), 1000);
+
+// Siren (Web Audio, no file). Off until the operator turns it on: browsers block sound before a click.
+let actx = null, osc = null, flip = null, lastKey = '';
+$('sound').onclick = () => {
+  const on = $('sound').dataset.on !== '1';
+  if (on && !actx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) actx = new AC(); }
+  if (actx && actx.state === 'suspended') actx.resume();
+  $('sound').dataset.on = on ? '1' : '0'; $('sound').textContent = on ? 'Sound on' : 'Sound off';
+  if (!on) sirenStop();
+  lastKey = '';   // so an alarm already sounding starts the siren on the next poll
+};
+function sirenStop(){ if (flip) clearInterval(flip); flip = null; try { osc && osc.stop(); } catch(e){} osc = null; }
+function sirenStart(vol){
+  if (!actx || osc || $('sound').dataset.on !== '1') return;
+  const g = actx.createGain(); g.gain.value = vol; g.connect(actx.destination);
+  osc = actx.createOscillator(); osc.type = 'square'; osc.connect(g); osc.start();
+  let hi = true; osc.frequency.value = 960;
+  flip = setInterval(() => { hi = !hi; osc && osc.frequency.setValueAtTime(hi ? 960 : 640, actx.currentTime); }, 400);
 }
-poll(); setInterval(poll, 1000);
+
+async function act(cam, what){
+  await fetch('/api/cameras/' + encodeURIComponent(cam) + '/' + what, {method:'POST',
+    headers:{'Content-Type':'application/json'}, body: JSON.stringify({operator:'monitor'})}).catch(() => {});
+  poll();
+}
+
+function reasons(a){ return (a.reasons || []).map(r => '<li>' + esc(r) + '</li>').join(''); }
+
+function renderBanner(list){
+  // Worst camera wins: sounding/active alarm > acknowledged > recent review.
+  const b = $('banner');
+  const rank = c => { const st = (c.alarm || {}).state; return st === 'ACTIVE' ? 3 : st === 'ACKNOWLEDGED' ? 2 : (c.alarm || {}).latest_review ? 1 : 0; };
+  const c = list.slice().sort((x, y) => rank(y) - rank(x))[0];
+  const r = c ? rank(c) : 0;
+  b.className = ['', 'review', 'ack', 'alarm'][r];
+  if (!r) { b.innerHTML = ''; document.title = 'Monitor · PharmGuard'; return; }
+  const a = c.alarm, cam = esc(c.camera_id);
+  if (r === 1) {
+    const v = a.latest_review;
+    b.innerHTML = `<div><div class="what">Review suggested · ${cam}</div><div>Person #${esc(v.track_id)} at ${esc(v.zone)} · ${esc(hm(v.time))}</div>
+      <ul class="why">${reasons(v)}</ul><div class="note">Visual only, no alarm. Check the person, nothing else to do.</div></div>`;
+    document.title = 'REVIEW · PharmGuard';
+    return;
+  }
+  const v = (a.active || [])[a.active.length - 1] || {};
+  b.innerHTML = `<div><div class="what">${r === 3 ? 'Alarm · review now' : 'Alarm acknowledged'} · ${cam}</div>
+      <div>Person #${esc(v.track_id)} at ${esc(v.zone)} · ${esc(hm(v.time))}${a.active.length > 1 ? ` · ${a.active.length} active` : ''}${a.acknowledged_by ? ' · acknowledged by ' + esc(a.acknowledged_by) : ''}</div>
+      <ul class="why">${reasons(v)}</ul><div class="note">This flags behaviour for staff review. It does not establish theft.</div></div>
+    <div class="acts">${r === 3 ? `<button data-a="ack">Acknowledge</button>` : ''}<button class="sec" data-a="reset">Reset (resolved)</button></div>`;
+  b.querySelectorAll('button').forEach(x => x.onclick = () => act(c.camera_id, x.dataset.a));
+  document.title = (r === 3 ? '🔴 ALARM' : 'ALARM (ack)') + ' · PharmGuard';
+}
+
+function addLog(cam, a, kind){
+  const key = cam + a.time + a.track_id + kind;
+  if (logged.has(key)) return; logged.add(key);
+  const ul = $('log'); ul.querySelector('.none')?.remove();
+  const li = document.createElement('li'); if (kind === 'al') li.className = 'al';
+  li.innerHTML = `<div class="t">${esc(hm(a.time))} · ${esc(cam)} · ${kind === 'al' ? 'ALARM' : 'REVIEW'}</div>
+    <div>${esc(a.title || '')} · person #${esc(a.track_id)} at ${esc(a.zone)}</div><div class="r">${esc((a.reasons || []).join('; '))}</div>`;
+  ul.prepend(li); while (ul.children.length > 40) ul.lastChild.remove();
+}
+
+function showStage(c){
+  const stage = $('stage');
+  if (sel !== c.camera_id) {
+    sel = c.camera_id;
+    stage.innerHTML = `<img alt="Camera ${esc(c.camera_id)}" src="/view/${encodeURIComponent(c.camera_id)}">
+      <div class="tag"></div><div class="warn" hidden></div>`;
+  }
+  const st = (c.alarm || {}).state || 'IDLE';
+  stage.classList.toggle('hot', st === 'ACTIVE');
+  stage.querySelector('.tag').innerHTML = `<span class="${c.connected ? 'on' : ''}"><span class="dot"></span></span>${esc(c.camera_id)} · ${c.connected ? 'live' : 'offline'}`;
+  const w = stage.querySelector('.warn');
+  const msg = c.slow ? `⚠ ${c.fps} fps: too slow for reliable detection (need 5+). Check Wi-Fi / move closer to the router.`
+            : c.no_zones ? `⚠ No zones drawn for ${c.camera_id}: open Zones and draw them. No alerts until then.` : '';
+  w.hidden = !msg; w.textContent = msg;
+}
+
+async function poll(){
+  let j;
+  try { j = await (await fetch('/api/cameras', {cache:'no-store'})).json(); }
+  catch(e){ $('info').textContent = 'server unreachable'; return; }
+  $('info').textContent = `${j.detector} · ${j.model} · ${j.cameras.length} camera(s)`;
+  const list = j.cameras, box = $('cams');
+  if (!list.length) {
+    $('stage').innerHTML = `<div class="empty">No cameras yet. Pair a phone at <a href="/pair">/pair</a>.</div>`;
+    sel = null; box.innerHTML = ''; cams = {}; renderBanner([]); sirenStop(); return;
+  }
+  if (!list.some(c => c.camera_id === selected)) selected = list[0].camera_id;
+  let key = '', vol = 0.25;
+  const seen = new Set();
+  for (const c of list) {
+    seen.add(c.camera_id);
+    let el = cams[c.camera_id];
+    if (!el) {
+      el = document.createElement('button'); el.className = 'cam';
+      el.innerHTML = `<img alt="" src="/view/${encodeURIComponent(c.camera_id)}"><div><div class="nm"></div><div class="st"></div><div class="chips"></div>
+        <div class="links"><a href="/zones/${encodeURIComponent(c.camera_id)}">Edit zones</a></div></div>`;
+      el.onclick = e => { if (e.target.tagName !== 'A') { selected = c.camera_id; poll(); } };
+      box.appendChild(el); cams[c.camera_id] = el;
+    }
+    const a = c.alarm || {}, st = a.state || 'IDLE';
+    if (a.sounding) { key += c.camera_id + ':' + a.sound_seq + ';'; vol = a.volume ?? 0.25; }
+    el.classList.toggle('sel', c.camera_id === selected);
+    el.classList.toggle('hot', st === 'ACTIVE');
+    el.classList.toggle('rv', st !== 'ACTIVE' && (c.flagged > 0 || !!a.latest_review));
+    el.querySelector('.nm').innerHTML = `<span class="${c.connected ? 'on' : ''}"><span class="dot"></span></span>${esc(c.camera_id)}`;
+    el.querySelector('.st').textContent = c.connected ? `${c.fps} fps · ${c.persons} person(s)` : 'offline';
+    el.querySelector('.chips').innerHTML = (st === 'ACTIVE' ? '<span class="chip al">ALARM</span> ' : st === 'ACKNOWLEDGED' ? '<span class="chip al">ACK</span> ' : '')
+      + (c.flagged ? `<span class="chip rv">${c.flagged} FOR REVIEW</span>` : '');
+    for (const x of a.active || []) addLog(c.camera_id, x, 'al');
+    if (a.latest_review) addLog(c.camera_id, a.latest_review, 'rv');
+    if (c.camera_id === selected) showStage(c);
+  }
+  for (const k of Object.keys(cams)) if (!seen.has(k)) { cams[k].remove(); delete cams[k]; }
+  renderBanner(list);
+  if (key && key !== lastKey) { sirenStop(); sirenStart(vol); }
+  if (!key) sirenStop();
+  lastKey = key;
+}
+poll(); setInterval(poll, 500);
 </script>
 </body></html>

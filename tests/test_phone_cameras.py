@@ -267,7 +267,7 @@ def test_dashboard_has_phone_cameras_tab():
     from pharmaguard.ui_phones import PHONE_CAMERAS_HEAD, phone_cameras_html
     assert PHONE_CAMERAS_HEAD in DASHBOARD_HEAD
     assert "/api/cameras" in PHONE_CAMERAS_HEAD and "/view/" in PHONE_CAMERAS_HEAD
-    for part in ("banner_html", 'data-act="ack"', 'data-act="reset"', "setInterval(poll, 500)", "no_zones",
+    for part in ("latest_review", "reasons", 'data-act="ack"', 'data-act="reset"', "setInterval(poll, 500)", "no_zones",
                  "sirenStart(vol)"):
         assert part in PHONE_CAMERAS_HEAD, part
     html = phone_cameras_html("http://192.168.1.5:8000/")
@@ -281,7 +281,7 @@ def test_dashboard_tab_passes_camera_server_key(monkeypatch):
     assert "data-key" not in phone_cameras_html(None)
     monkeypatch.setenv("PG_ACCESS_KEY", 'k"<1')
     assert 'data-key="k&quot;&lt;1"' in phone_cameras_html(None)   # escaped into the attribute
-    assert PHONE_CAMERAS_HEAD.count("keyOf(root)") == 3          # status poll, MJPEG <img>, ack/reset
+    assert PHONE_CAMERAS_HEAD.count("keyOf(root)") == 6   # status poll, MJPEG <img>, ack/reset, monitor/pair/zones links
 
 
 # --------------------------------------------------------------------------- per-camera zone editor

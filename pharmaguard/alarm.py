@@ -191,45 +191,51 @@ def format_alarm_html(snap: AlarmSnapshot, volume: float = 0.25, elem_id: str = 
     attrs = ((f"id='{escape(elem_id)}' " if elem_id else "") + f"data-sounding='{1 if snap.sounding else 0}' data-seq='{snap.sound_seq}' "
              f"data-kind='{escape(snap.kind)}' data-state='{escape(snap.state)}' data-volume='{volume:.2f}'")
 
-    def box(bg: str, border: str, inner: str) -> str:
-        return (f"<div {attrs} style='background:{bg};border:2px solid {border};border-radius:8px;"
-                f"padding:10px 14px;margin:4px 0;'>{inner}</div>")
+    font = "font-family:Bahnschrift,'DIN Alternate','Arial Narrow',sans-serif;"
+
+    def box(bg: str, fg: str, inner: str, extra: str = "") -> str:
+        return (f"<div {attrs} style='{font}background:{bg};color:{fg};border-radius:4px;"
+                f"padding:12px 16px;margin:4px 0;{extra}'>{inner}</div>")
+
+    def head(text: str, size: int = 20) -> str:
+        return (f"<div style='font-size:{size}px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;'>"
+                f"{text}</div>")
 
     def alert_lines(alerts: list) -> str:
         rows = []
         for a in alerts[-3:]:
             reasons = "".join(f"<li>{escape(r)}</li>" for r in a.reasons[:4])
             rows.append(
-                f"<div style='margin-top:6px;color:#fee2e2;font-size:13px;'><b>Person #{a.tracker_id}</b> at "
-                f"{escape(a.zone_name)} - {escape(a.timestamp_iso)} - score {a.score:.2f} - incident {a.incident_id}"
-                f"<ul style='margin:2px 0 0 18px;font-size:12px;color:#fecaca;'>{reasons}</ul></div>")
+                f"<div style='margin-top:8px;font-size:14px;'><b>Person #{a.tracker_id}</b> at "
+                f"{escape(a.zone_name)} · {escape(a.timestamp_iso[-8:])} · incident {a.incident_id}"
+                f"<ul style='margin:2px 0 0 18px;font-size:13px;'>{reasons}</ul></div>")
         return "".join(rows)
 
+    note = "<div style='font-size:12px;opacity:.85;margin-top:4px;'>{}</div>"
     if snap.state == "ACTIVE":
-        silenced = (" <span style='font-size:12px;color:#fca5a5;'>(sound auto-stopped after timeout - still "
+        silenced = (" <span style='font-size:12px;'>(sound auto-stopped after timeout - still "
                     "unacknowledged)</span>") if snap.silenced_reason == "timeout" else ""
-        return box("rgba(220,38,38,0.25)", "#ef4444",
-                   f"<div style='font-size:18px;font-weight:800;color:#fecaca;'>ALARM - suspicious interaction "
-                   f"sequence, review now ({len(snap.active_alerts)} active){silenced}</div>"
-                   f"<div style='font-size:12px;color:#fca5a5;'>Raised {escape(snap.raised_at_iso)}. "
-                   f"Press <b>Acknowledge</b> to silence, <b>Reset</b> when resolved. "
-                   f"This flags behaviour for review; it does not establish theft.</div>"
-                   + alert_lines(snap.active_alerts))
+        return box("#ff3b30", "#fff",
+                   head(f"ALARM - suspicious interaction sequence, review now ({len(snap.active_alerts)} active)")
+                   + silenced
+                   + note.format(f"Raised {escape(snap.raised_at_iso)}. Press <b>Acknowledge</b> to silence, "
+                                 f"<b>Reset</b> when resolved. This flags behaviour for review; it does not "
+                                 f"establish theft.")
+                   + alert_lines(snap.active_alerts), "box-shadow:0 0 0 3px #ff3b30,0 0 24px rgba(255,59,48,.5);")
     if snap.state == "ACKNOWLEDGED":
-        return box("rgba(127,29,29,0.25)", "#991b1b",
-                   f"<div style='font-size:15px;font-weight:700;color:#fecaca;'>Alarm acknowledged by "
-                   f"{escape(snap.acknowledged_by)} at {escape(snap.acknowledged_at_iso)} - press Reset when "
-                   f"resolved</div>" + alert_lines(snap.active_alerts))
+        return box("#5a1410", "#ffd9d6",
+                   head(f"Alarm acknowledged by {escape(snap.acknowledged_by)} at "
+                        f"{escape(snap.acknowledged_at_iso)} - press Reset when resolved", 16)
+                   + alert_lines(snap.active_alerts))
     if snap.state == "TEST":
-        return box("rgba(168,85,247,0.2)", "#a855f7",
-                   "<div style='font-size:16px;font-weight:700;color:#e9d5ff;'>ALARM TEST - checking sound and "
-                   "display (not a security event)</div>")
+        return box("#3b1d5c", "#e9d5ff",
+                   head("ALARM TEST - checking sound and display (not a security event)", 16))
     if snap.latest_review is not None:
         r = snap.latest_review
-        return box("rgba(245,158,11,0.15)", "#f59e0b",
-                   f"<div style='font-size:14px;font-weight:700;color:#fde68a;'>Review suggested: person "
-                   f"#{r.tracker_id} at {escape(r.zone_name)} ({escape(r.timestamp_iso[-8:])}, score "
-                   f"{r.score:.2f}) - visual only, no alarm</div>"
-                   f"<div style='font-size:12px;color:#fcd34d;'>{escape('; '.join(r.reasons[:3]))}</div>")
-    return box("rgba(16,185,129,0.08)", "#065f46",
-               "<div style='font-size:14px;color:#6ee7b7;'>Monitoring - no active alarm</div>")
+        return box("#2b2108", "#ffb020",
+                   head(f"Review suggested: person #{r.tracker_id} at {escape(r.zone_name)} "
+                        f"({escape(r.timestamp_iso[-8:])}) - visual only, no alarm", 16)
+                   + note.format(escape("; ".join(r.reasons[:3]))), "border:1px solid #ffb020;")
+    return box("#141619", "#8b8f96",
+               "<span style='color:#3ddc84;'>●</span> Monitoring - no active alarm",
+               "border:1px solid #24272c;font-size:13px;letter-spacing:.08em;text-transform:uppercase;")

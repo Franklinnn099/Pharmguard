@@ -565,36 +565,36 @@ FAST_STREAM_HEAD = """
 """
 
 FAST_STREAM_HTML = """
-<div style='border:1px solid #334155;border-radius:8px;padding:10px;background:#0f172a;'>
+<div style='border:1px solid #24272c;border-radius:4px;padding:10px;background:#141619;'>
   <div style='display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;'>
-    <button id='pg-fast-start' style='background:#0284c7;color:white;border:none;border-radius:6px;padding:6px 14px;font-weight:600;cursor:pointer;'>Start camera</button>
-    <button id='pg-fast-stop' style='background:#334155;color:white;border:none;border-radius:6px;padding:6px 14px;cursor:pointer;'>Stop</button>
-    <button id='pg-fast-watch' title="Show the annotated stream another logged-in device (e.g. the iPhone) is sending. Do not Start camera here at the same time." style='background:#7c3aed;color:white;border:none;border-radius:6px;padding:6px 14px;font-weight:600;cursor:pointer;'>Watch other camera</button>
+    <button id='pg-fast-start' style='background:#3ddc84;color:#06140c;border:none;border-radius:4px;padding:7px 14px;font-weight:700;cursor:pointer;'>Start camera</button>
+    <button id='pg-fast-stop' style='background:transparent;color:#e8e6e1;border:1px solid #3a3e45;border-radius:4px;padding:7px 14px;cursor:pointer;'>Stop</button>
+    <button id='pg-fast-watch' title="Show the annotated stream another logged-in device (e.g. the iPhone) is sending. Do not Start camera here at the same time." style='background:transparent;color:#e8e6e1;border:1px solid #3a3e45;border-radius:4px;padding:7px 14px;font-weight:600;cursor:pointer;'>Watch other camera</button>
     <label style='font-size:12px;color:#94a3b8;' title='Size of the frames this laptop downloads while watching. Smaller = less lag on a slow connection'>Watch size
-      <select id='pg-watch-size' style='background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:4px;'>
+      <select id='pg-watch-size' style='background:#0f1113;color:#e8e6e1;border:1px solid #3a3e45;border-radius:3px;'>
         <option value='640'>640 px</option><option value='480' selected>480 px</option><option value='320'>320 px</option>
       </select></label>
     <label style='font-size:12px;color:#94a3b8;'>Display
-      <select id='pg-fast-mode' style='background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:4px;'>
+      <select id='pg-fast-mode' style='background:#0f1113;color:#e8e6e1;border:1px solid #3a3e45;border-radius:3px;'>
         <option value='synced' selected>Smooth video + detections</option>
         <option value='image'>Server images (exact, choppier)</option>
       </select></label>
     <label style='font-size:12px;color:#94a3b8;' title='Lower = closer to real time; boxes are predicted for the rest of the lag'>Max delay
-      <select id='pg-fast-maxdelay' style='background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:4px;'>
+      <select id='pg-fast-maxdelay' style='background:#0f1113;color:#e8e6e1;border:1px solid #3a3e45;border-radius:3px;'>
         <option value='Infinity'>Auto (boxes exact)</option><option value='500'>500 ms</option>
         <option value='300' selected>300 ms</option><option value='150'>150 ms</option><option value='0'>0 (live, boxes predicted)</option>
       </select></label>
     <label style='font-size:12px;color:#94a3b8;' title='Smaller uploads reduce lag on slow connections'>Upload
-      <select id='pg-fast-upload' style='background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:4px;'>
+      <select id='pg-fast-upload' style='background:#0f1113;color:#e8e6e1;border:1px solid #3a3e45;border-radius:3px;'>
         <option value='640' selected>640 px</option><option value='480'>480 px</option><option value='320'>320 px</option>
       </select></label>
     <label style='font-size:12px;color:#94a3b8;'>Frames in flight
-      <select id='pg-fast-inflight' style='background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:4px;'>
+      <select id='pg-fast-inflight' style='background:#0f1113;color:#e8e6e1;border:1px solid #3a3e45;border-radius:3px;'>
         <option value='1'>1</option><option value='2'>2</option><option value='3' selected>3</option><option value='4'>4</option>
       </select></label>
     <span id='pg-fast-msg' style='font-size:12px;color:#94a3b8;'>Click Start camera and allow camera access</span>
   </div>
-  <canvas id='pg-fast-out' width='640' height='480' style='width:100%;max-width:960px;background:#000;border-radius:6px;display:block;'></canvas>
+  <canvas id='pg-fast-out' width='640' height='480' style='width:100%;max-height:74vh;object-fit:contain;background:#000;border-radius:4px;display:block;'></canvas>
   <div id='pg-fast-stats' style='font-size:12px;color:#94a3b8;margin-top:6px;font-family:monospace;'>-</div>
   <video id='pg-fast-video' muted playsinline style='display:none;'></video>
 </div>
