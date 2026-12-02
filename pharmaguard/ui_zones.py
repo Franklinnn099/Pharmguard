@@ -16,7 +16,8 @@ import gradio as gr
 import numpy as np
 import yaml
 
-from pharmaguard.config import ZONE_TYPES, ShelfZone
+from pharmaguard.config import ZONE_TYPES, ShelfZone, zone_kind
+from pharmaguard.zone_tools import area_fraction, oversized_contact_zones, split_zone
 
 DraftT = Dict[str, Any]          # {"points": [[x, y], ...] in pixels, "w": int, "h": int}
 ZoneDicts = List[Dict[str, Any]]  # ShelfZone.model_dump() list (JSON-friendly for gr.State)
@@ -120,13 +121,18 @@ def save_zones_yaml(path: str, zones: ZoneDicts, base_dir: Optional[str] = None)
     return path
 
 
-def zones_summary(zones: ZoneDicts, live_names: List[str]) -> str:
+def zones_summary(zones: ZoneDicts, live_names: List[str], max_frac: float = 0.30) -> str:
     if not zones:
         return "_No zones in the working copy. Draw one and press **Add zone**._"
-    rows = ["| Zone | Type | Corners | Presence (s) | Live now |", "|---|---|---|---|---|"]
+    rows = ["| Zone | Type | Judged by | % of picture | Presence (s) | Live now |", "|---|---|---|---|---|---|"]
     for z in zones:
-        rows.append(f"| {z['name']} | {z.get('zone_type', 'shelf')} | {len(z['polygon_normalized'])} | {z['prolonged_presence_sec']:.0f} | "
+        ztype = z.get('zone_type', 'shelf')
+        rows.append(f"| {z['name']} | {ztype} | {'hands' if zone_kind(ztype) == 'contact' else 'feet'} | "
+                    f"{area_fraction(z['polygon_normalized']):.0%} | {z['prolonged_presence_sec']:.0f} | "
                     f"{'yes' if z['name'] in live_names else 'no (press Apply)'} |")
+    warnings = oversized_contact_zones(zones, max_frac)
+    if warnings:
+        rows += ["", "**⚠ Zone too large to judge hands reliably:**"] + [f"- {w}" for w in warnings]
     return "\n".join(rows)
 
 
@@ -140,14 +146,17 @@ def build_zones_tab(pipeline: Any, config_path: Optional[str]) -> None:
     def live_names() -> List[str]:
         return [z.name for z in pipeline.config.zones]
 
+    def summary_of(zones: ZoneDicts) -> str:
+        return zones_summary(zones, live_names(), pipeline.config.zone_tests.max_contact_zone_frac)
+
     initial_zones = live_dicts()
     initial_frame = placeholder_frame()
 
     gr.Markdown(
         "**Outline the front of each shelf** where hands reach in. 1) Capture a snapshot. 2) Click the corners "
         "in order. 3) Name it and press **Add zone**. 4) **Apply to live system**. 5) **Save** to keep it after a "
-        "restart. Hands held in front of a person's own body never count as shelf contact, so the zone may "
-        "overlap where people stand.")
+        "restart. Shelf, cash drawer and cabinet are judged by **hands**: keep them small (a long shelf works better "
+        "split into sections). Counter, staff area and exit are judged by **feet**: draw them on the floor.")
     frame_state = gr.State(initial_frame)
     draft_state = gr.State(new_draft(initial_frame))
     zones_state = gr.State(initial_zones)
@@ -165,13 +174,16 @@ def build_zones_tab(pipeline: Any, config_path: Optional[str]) -> None:
                                   info="shelf = products; counter = customer side; staff_area = behind the counter")
             presence = gr.Number(value=20, label="Prolonged presence (s) - weak evidence only", precision=0)
             add_btn = gr.Button("Add zone", size="sm")
-            delete_dd = gr.Dropdown(choices=[z["name"] for z in initial_zones], label="Delete zone", value=None)
+            delete_dd = gr.Dropdown(choices=[z["name"] for z in initial_zones], label="Select zone", value=None)
+            with gr.Row():
+                split_n = gr.Dropdown(choices=[2, 3, 4, 5, 6], value=3, label="Sections", min_width=80)
+                split_btn = gr.Button("Split selected zone", size="sm")
             delete_btn = gr.Button("Delete selected zone", size="sm", variant="stop")
             apply_btn = gr.Button("Apply to live system", variant="primary")
             save_path = gr.Textbox(value=default_path, label="Save zones into configs/<file>.yaml")
             save_btn = gr.Button("Save to file", size="sm")
             status = gr.Markdown("")
-            summary = gr.Markdown(zones_summary(initial_zones, live_names()))
+            summary = gr.Markdown(summary_of(initial_zones))
 
     def redraw(frame, zones, draft):
         return render_preview(frame, zones, draft)
@@ -206,20 +218,33 @@ def build_zones_tab(pipeline: Any, config_path: Optional[str]) -> None:
         draft = new_draft(frame)
         return (zones, draft, redraw(frame, zones, draft), f"Added **{zone.name}** to the working copy. "
                 "Press **Apply to live system** to start monitoring it.",
-                gr.update(choices=[z["name"] for z in zones], value=None), zones_summary(zones, live_names()))
+                gr.update(choices=[z["name"] for z in zones], value=None), summary_of(zones))
 
     def on_delete(frame, zones, draft, name):
         if not name:
             return zones, redraw(frame, zones, draft), "Choose a zone to delete.", gr.skip(), gr.skip()
         zones = [z for z in zones if z["name"] != name]
         return (zones, redraw(frame, zones, draft), f"Removed **{name}** from the working copy (press Apply).",
-                gr.update(choices=[z["name"] for z in zones], value=None), zones_summary(zones, live_names()))
+                gr.update(choices=[z["name"] for z in zones], value=None), summary_of(zones))
+
+    def on_split(frame, zones, draft, name, parts):
+        z = next((z for z in zones if z["name"] == name), None)
+        if z is None:
+            return zones, redraw(frame, zones, draft), "Choose a zone to split.", gr.skip(), gr.skip()
+        pieces = split_zone(z, int(parts or 3))
+        taken = {o["name"] for o in zones if o["name"] != name}
+        if len(pieces) < 2 or any(p["name"] in taken for p in pieces):
+            return zones, redraw(frame, zones, draft), f"⚠️ Could not split **{name}**.", gr.skip(), gr.skip()
+        i = zones.index(z)
+        zones = zones[:i] + pieces + zones[i + 1:]
+        return (zones, redraw(frame, zones, draft), f"Split **{name}** into {len(pieces)} sections (press Apply).",
+                gr.update(choices=[z["name"] for z in zones], value=None), summary_of(zones))
 
     def on_apply(zones):
         if not zones:
             return "⚠️ Refusing to apply an empty zone list: monitoring would silently stop.", gr.skip()
         pipeline.set_zones([ShelfZone(**z) for z in zones])
-        return f"✅ Live system now monitors: {', '.join(z['name'] for z in zones)}", zones_summary(zones, live_names())
+        return f"✅ Live system now monitors: {', '.join(z['name'] for z in zones)}", summary_of(zones)
 
     def on_save(zones, path):
         if not zones:
@@ -239,5 +264,7 @@ def build_zones_tab(pipeline: Any, config_path: Optional[str]) -> None:
                   [zones_state, draft_state, canvas, status, delete_dd, summary])
     delete_btn.click(on_delete, [frame_state, zones_state, draft_state, delete_dd],
                      [zones_state, canvas, status, delete_dd, summary])
+    split_btn.click(on_split, [frame_state, zones_state, draft_state, delete_dd, split_n],
+                    [zones_state, canvas, status, delete_dd, summary])
     apply_btn.click(on_apply, [zones_state], [status, summary])
     save_btn.click(on_save, [zones_state, save_path], [status])

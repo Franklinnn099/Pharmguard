@@ -302,7 +302,7 @@ def test_zone_validation_rules(monkeypatch):
         ([{"name": "a", "polygon_normalized": [[0.1, 0.1], [0.5, 0.5], [0.9, 0.9]]}], "too small"),
         ([{"name": "a", "polygon_normalized": box}, {"name": "a", "polygon_normalized": box}], "two zones"),
         ([{"name": "a", "polygon_normalized": [[0, "x"], [1, 0], [1, 1]]}], "invalid corner"),
-        ([{"name": f"z{i}", "polygon_normalized": box} for i in range(13)], "at most"),
+        ([{"name": f"z{i}", "polygon_normalized": box} for i in range(25)], "at most"),
     ]
     for raw, msg in bad:
         assert msg in pg_bridge.validate_zones(raw)[1], raw
@@ -323,7 +323,8 @@ def test_zone_editor_endpoints_save_per_camera(monkeypatch, tmp_path):
     page = client.get("/zones/cam1")
     assert page.status_code == 200 and "/api/cameras/" in page.text and ">cam1<" in page.text
 
-    assert client.get("/api/cameras/cam1/zones").json() == {"camera_id": "cam1", "zones": [], "source": "none"}
+    assert client.get("/api/cameras/cam1/zones").json() == {"camera_id": "cam1", "zones": [], "source": "none",
+                                                             "max_contact_zone_frac": 0.3, "warnings": []}
     box = [[0.2, 0.2], [0.8, 0.2], [0.8, 0.7], [0.2, 0.7]]
     r = client.put("/api/cameras/cam1/zones", json={"zones": [{"name": "Front", "polygon_normalized": box}]})
     assert r.status_code == 200 and r.json()["source"] == "camera"

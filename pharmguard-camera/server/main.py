@@ -448,6 +448,25 @@ async def api_put_zones(camera_id: str, request: Request) -> JSONResponse:
     return JSONResponse({"ok": True, **(await run_in_threadpool(bridge.get_zones, cam))})
 
 
+@app.post("/api/zones/split")
+async def api_split_zone(request: Request) -> JSONResponse:
+    """Zone editor: body {"zone": {...}, "parts": 2..6} -> {"zones": sections}. Stateless; nothing is saved."""
+    from pg_bridge import validate_zones
+    from pharmaguard.zone_tools import split_zone
+    try:
+        body = await request.json()
+        parts = int(body.get("parts", 2))
+    except (ValueError, TypeError, AttributeError):
+        return JSONResponse({"ok": False, "error": "body must be JSON {zone, parts}"}, status_code=400)
+    zones, err = validate_zones([body.get("zone")])
+    if err or not 2 <= parts <= 6:
+        return JSONResponse({"ok": False, "error": err or "parts must be 2 to 6"}, status_code=400)
+    pieces, err = validate_zones(split_zone(zones[0], parts))
+    if err:
+        return JSONResponse({"ok": False, "error": err}, status_code=400)
+    return JSONResponse({"ok": True, "zones": pieces})
+
+
 @app.delete("/api/cameras/{camera_id}/zones")
 async def api_reset_zones(camera_id: str) -> JSONResponse:
     cam = sanitize_cam(camera_id)

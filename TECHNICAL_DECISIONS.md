@@ -1007,3 +1007,13 @@ start a contact. Someone who stood at the shelf and then moves off quickly with 
 (grab and go). `pass_through_speed: 0` turns it off. Tests at 5/9/15 fps: walking past with an arm in a full-width
 shelf = no contact; walking past a whole-frame shelf with hands down = no contact; slow browse = contact; stop then
 reach = contact; dwell then fast move-off = contact; filter off = contact.
+
+**Step 4: zone editor size warning and split** (`pharmaguard/zone_tools.py`). Both editors show each zone's share of
+the picture and warn when a CONTACT zone covers more than `zone_tests.max_contact_zone_frac` (30 %): "too large to
+judge hands reliably - split it or redraw it tighter" (presence zones may be large). The camera server returns
+`warnings` and the limit with every zones GET/PUT. **Split** cuts a contact zone into 2-6 side-by-side sections that
+follow its outline (polygon clipping, so a shelf seen at an angle stays inside its drawn shape), named <name>_1..n,
+same type and settings; phone editor via a stateless `POST /api/zones/split` (the same tested Python code), dashboard
+Zones tab via "Split selected zone". Zone limit per camera raised 12 -> 24 so shelves can be split. Checked in Chrome
+on a throwaway server: a 45 % shelf is flagged, the counter is not and has no Split, Split 3 gives three 15 % sections
+and clears the warning.

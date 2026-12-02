@@ -64,7 +64,7 @@ class CameraStats:
 # One JSON file per camera: zones/<camera_id>.json. PG_ZONES_DIR moves them (e.g. to Google Drive on Colab).
 ZONES_DIR = Path(os.environ.get("PG_ZONES_DIR") or Path(__file__).resolve().parent / "zones")
 NO_ZONES_TEXT = "NO SHELF ZONE - draw zones first (no alerts until then)"
-MAX_ZONES = 12             # a pharmacy layout: shelves + counter, staff area, drawer, cabinet, exit
+MAX_ZONES = 24             # a pharmacy layout: shelves (split into sections) + counter, staff area, drawer, cabinet, exit
 MAX_POINTS = 24
 MIN_AREA = 0.002            # fraction of the image; same floor as the dashboard's zone editor
 
@@ -346,7 +346,10 @@ class PharmaGuardBridge:
             zones = [z.model_dump() for z in p.config.zones]
         else:
             zones = load_saved_zones(camera_id) or []
-        return {"camera_id": camera_id, "zones": zones, "source": "camera" if zones else "none"}
+        from pharmaguard.zone_tools import oversized_contact_zones
+        limit = (p.config if p is not None else self._make_config(camera_id)).zone_tests.max_contact_zone_frac
+        return {"camera_id": camera_id, "zones": zones, "source": "camera" if zones else "none",
+                "max_contact_zone_frac": limit, "warnings": oversized_contact_zones(zones, limit)}
 
     def zones_missing(self, camera_id: str) -> bool:
         """True while this camera has no shelf zone: nothing it sees can raise a review or alarm."""

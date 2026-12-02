@@ -186,3 +186,65 @@ def test_pass_through_filter_can_be_switched_off():
         assert run_scene([walk], [WIDE_SHELF]).of(E.SHELF_CONTACT)
     finally:
         ps.PharmacyBehaviorAnalyzer = real
+
+
+# --------------------------------------------------------------------------- step 4: zone editor size warning + split
+def test_area_fraction_and_oversize_warning_for_contact_zones_only():
+    from pharmaguard.zone_tools import area_fraction, oversized_contact_zones
+    big = [[0.0, 0.0], [1.0, 0.0], [1.0, 0.5], [0.0, 0.5]]
+    small = [[0.1, 0.1], [0.3, 0.1], [0.3, 0.3], [0.1, 0.3]]
+    assert area_fraction(big) == pytest.approx(0.5) and area_fraction(small) == pytest.approx(0.04)
+    zones = [{"name": "Wall", "zone_type": "shelf", "polygon_normalized": big},
+             {"name": "Till", "zone_type": "cash_drawer", "polygon_normalized": small},
+             {"name": "Floor", "zone_type": "staff_area", "polygon_normalized": big}]   # presence zones may be big
+    w = oversized_contact_zones(zones, 0.30)
+    assert len(w) == 1 and "'Wall' covers 50%" in w[0] and "split" in w[0]
+
+
+def test_split_follows_the_outline_and_keeps_the_area():
+    from pharmaguard.zone_tools import area_fraction, split_polygon, split_zone
+    slanted = [[0.1, 0.2], [0.9, 0.1], [0.9, 0.4], [0.1, 0.5]]           # a shelf seen at an angle
+    pieces = split_polygon(slanted, 4)
+    assert len(pieces) == 4
+    assert sum(area_fraction(p) for p in pieces) == pytest.approx(area_fraction(slanted), abs=1e-3)
+    for p in pieces:
+        assert all(0.1 - 1e-6 <= x <= 0.9 + 1e-6 and 0.1 - 1e-6 <= y <= 0.5 + 1e-6 for x, y in p)
+    z = {"name": "Shelf_A", "zone_type": "shelf", "polygon_normalized": slanted, "prolonged_presence_sec": 20}
+    parts = split_zone(z, 3)
+    assert [p["name"] for p in parts] == ["Shelf_A_1", "Shelf_A_2", "Shelf_A_3"]
+    assert all(p["zone_type"] == "shelf" and p["prolonged_presence_sec"] == 20 for p in parts)
+    assert split_zone(z, 1) == [z]
+
+
+def _camera_server(monkeypatch, tmp_path):
+    import sys
+    from test_phone_cameras import _load_server
+    srv = _load_server(monkeypatch, "none")
+    monkeypatch.setattr(sys.modules["pg_bridge"], "ZONES_DIR", tmp_path)   # never touch the real zone files
+    return srv
+
+
+def test_camera_server_split_endpoint_and_size_warnings(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    srv = _camera_server(monkeypatch, tmp_path)
+    c = TestClient(srv.app)
+    shelf = {"name": "Wall", "zone_type": "shelf", "polygon_normalized": [[0, 0], [1, 0], [1, 0.6], [0, 0.6]]}
+    r = c.post("/api/zones/split", json={"zone": shelf, "parts": 3}).json()
+    assert r["ok"] and [z["name"] for z in r["zones"]] == ["Wall_1", "Wall_2", "Wall_3"]
+    assert c.post("/api/zones/split", json={"zone": shelf, "parts": 9}).status_code == 400
+    j = c.put("/api/cameras/cam1/zones", json={"zones": [shelf]}).json()
+    assert j["max_contact_zone_frac"] == pytest.approx(0.30) and "'Wall' covers 60%" in j["warnings"][0]
+    assert c.put("/api/cameras/cam1/zones", json={"zones": r["zones"]}).json()["warnings"] == []   # 20% each
+
+
+def test_zone_editors_show_size_and_split():
+    import os
+    from pharmaguard.ui_zones import zones_summary
+    page = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pharmguard-camera",
+                             "server", "templates", "zones.html"), encoding="utf-8").read()
+    for part in ("/api/zones/split", "max_contact_zone_frac", "% of picture", "too large to judge hands"):
+        assert part in page, part
+    zones = [{"name": "Wall", "zone_type": "shelf", "prolonged_presence_sec": 20,
+              "polygon_normalized": [[0, 0], [1, 0], [1, 0.6], [0, 0.6]]}]
+    md = zones_summary(zones, [], 0.30)
+    assert "| Wall | shelf | hands | 60% |" in md and "too large to judge hands" in md

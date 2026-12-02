@@ -30,6 +30,10 @@
   #status{min-height:1.4em;margin-top:10px;font-size:14px}
   #status.err{color:var(--bad)} #status.ok{color:var(--ok)}
   .dirty{color:var(--draft);font-size:13px}
+  #warn{background:#422006;border:1px solid #f59e0b;color:#fde68a;border-radius:6px;padding:8px 12px;margin-top:10px;font-size:14px}
+  #warn ul{margin:4px 0 0;padding-left:18px} #warn li{display:list-item;background:none;border:0;padding:0;margin:0}
+  li.big{border-color:#f59e0b} .pct{color:var(--muted)} li.big .pct{color:#fbbf24;font-weight:700}
+  li .acts{display:flex;gap:6px;align-items:center} li select{padding:4px 6px;font-size:13px}
 </style></head>
 <body>
 <header>
@@ -40,6 +44,9 @@
   <p class="help">Hold the camera where it will stay. Then <b>tap the corners of the shelf front</b>, where hands reach in,
     pick what the area is, and tap <b>Add zone</b>. Shelf = where hands reach for products; Counter = the customer side;
     Staff area = behind the counter; Cash drawer, Controlled cabinet and Exit as named. When you're done, tap <b>Save &amp; apply</b>. It takes effect on the camera's next frame.</p>
+  <p class="help"><b>Keep shelves small.</b> Shelf, cash drawer and cabinet zones are judged by <b>hands</b>: draw only where
+    hands reach in. Counter, staff area and exit are judged by <b>feet</b>: draw them on the floor where people stand.
+    A long shelf works better as several sections: use <b>Split</b> on it.</p>
 
   <div class="stagewrap">
     <div class="stage" id="stage" hidden><img id="snap" alt="Latest frame from the camera"><canvas id="cv"></canvas></div>
@@ -58,6 +65,7 @@
     <button id="add" class="primary" disabled>Add zone</button>
   </div>
 
+  <div id="warn" hidden></div>
   <ul id="list"></ul>
 
   <div class="row">
@@ -76,7 +84,11 @@
   const $ = (id) => document.getElementById(id);
   const img = $('snap'), cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage'), nosnap = $('nosnap');
   const nameIn = $('zname'), list = $('list'), statusEl = $('status'), dirtyEl = $('dirty');
-  let zones = [], draft = [], dirty = false, source = 'none';
+  let zones = [], draft = [], dirty = false, source = 'none', maxFrac = 0.30;
+  const CONTACT = new Set(['shelf', 'cash_drawer', 'controlled_cabinet']);   // judged by hands; the rest by feet
+  const areaFrac = (pts) => Math.abs(pts.reduce((a, p, k) => { const q = pts[(k + pts.length - 1) % pts.length];
+    return a + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+  const tooBig = (z) => CONTACT.has(typeOf(z)) && areaFrac(z.polygon_normalized) > maxFrac;
   const typeIn = $('ztype');
   // One colour per zone type, so a counter is never mistaken for a shelf on screen.
   const COLORS = { shelf: '#22d3ee', counter: '#a3e635', staff_area: '#c084fc', cash_drawer: '#fbbf24',
@@ -99,18 +111,53 @@
   let autoName = '';
   typeIn.onchange = () => { if (!nameIn.value || nameIn.value === autoName) nameIn.value = autoName = nextName(); };
 
+  function renderWarnings() {
+    const big = zones.filter(tooBig);
+    const w = $('warn');
+    w.hidden = !big.length;
+    w.innerHTML = big.length ? '<b>⚠ Zone too large to judge hands reliably</b><ul>' + big.map(z =>
+      '<li>' + esc(z.name) + ' (' + LABELS[typeOf(z)] + ') covers ' + Math.round(areaFrac(z.polygon_normalized) * 100)
+      + '% of the picture (limit ' + Math.round(maxFrac * 100) + '%). Split it into sections or redraw it tighter.</li>').join('')
+      + '</ul>' : '';
+  }
+
+  async function splitZone(i, parts) {
+    try {
+      const r = await fetch('/api/zones/split', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ zone: zones[i], parts }) });
+      const j = await r.json();
+      if (!r.ok || !j.ok) throw new Error(j.error || ('HTTP ' + r.status));
+      if (j.zones.some(p => zones.some((z, k) => k !== i && z.name === p.name))) throw new Error('a section name is taken');
+      zones.splice(i, 1, ...j.zones); setDirty(true); renderList(); draw();
+      status('Split into ' + j.zones.length + ' sections. Tap Save & apply to use them.');
+    } catch (e) { status('Could not split: ' + e.message, 'err'); }
+  }
+
   function renderList() {
     list.innerHTML = zones.length ? '' : '<li>No zones: nothing on this camera is monitored.</li>';
     zones.forEach((z, i) => {
       const li = document.createElement('li');
+      if (tooBig(z)) li.className = 'big';
       li.innerHTML = '<span><span class="sw" style="background:' + COLORS[typeOf(z)] + '"></span><b>' + esc(z.name) + '</b> · '
-        + LABELS[typeOf(z)] + ' · ' + z.polygon_normalized.length + ' corners</span>';
+        + LABELS[typeOf(z)] + ' · <span class="pct">' + Math.round(areaFrac(z.polygon_normalized) * 100)
+        + '% of picture</span></span>';
+      const acts = document.createElement('span'); acts.className = 'acts';
+      if (CONTACT.has(typeOf(z))) {
+        const n = document.createElement('select'); n.setAttribute('aria-label', 'Sections for ' + z.name);
+        [2, 3, 4, 5, 6].forEach(k => { const o = document.createElement('option'); o.value = k; o.textContent = k + ' parts';
+          if (k === 3) o.selected = true; n.appendChild(o); });
+        const sp = document.createElement('button'); sp.textContent = 'Split'; sp.dataset.act = 'split';
+        sp.onclick = () => splitZone(i, +n.value);
+        acts.append(n, sp);
+      }
       const del = document.createElement('button');
       del.textContent = 'Delete';
       del.onclick = () => { zones.splice(i, 1); setDirty(true); renderList(); draw(); };
-      li.appendChild(del);
+      acts.appendChild(del);
+      li.appendChild(acts);
       list.appendChild(li);
     });
+    renderWarnings();
     if (!nameIn.value || zones.some(z => z.name === nameIn.value)) nameIn.value = autoName = nextName();
   }
 
@@ -164,7 +211,10 @@
     if (zones.some(z => z.name === name)) { status('A zone called "' + name + '" already exists.', 'err'); return; }
     zones.push({ name, polygon_normalized: draft, zone_type: typeIn.value });
     draft = []; nameIn.value = ''; setDirty(true); buttons(); renderList(); draw();
-    status('Added "' + name + '". Tap Save & apply to use it.');
+    const added = zones[zones.length - 1];
+    if (tooBig(added)) status('Added "' + name + '", but it covers ' + Math.round(areaFrac(added.polygon_normalized) * 100)
+      + '% of the picture: too large to judge hands reliably. Split it or redraw it tighter.', 'err');
+    else status('Added "' + name + '". Tap Save & apply to use it.');
   };
 
   async function call(method, body) {
@@ -177,6 +227,7 @@
   function load(j) {
     zones = (j.zones || []).map(z => ({ name: z.name, polygon_normalized: z.polygon_normalized, zone_type: typeOf(z),
       ...(z.prolonged_presence_sec != null ? { prolonged_presence_sec: z.prolonged_presence_sec } : {}) }));
+    if (j.max_contact_zone_frac) maxFrac = j.max_contact_zone_frac;
     source = j.source; setDirty(false); renderList(); draw();
   }
 

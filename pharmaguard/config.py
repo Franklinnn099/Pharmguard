@@ -595,6 +595,9 @@ class ZoneTestConfig(BaseModel):
     pass_through_dwell_sec: float = Field(default=1.0, ge=0.0,
         description="Dwell: slower than pass_through_speed for this long. A person who dwelled within the last "
                     "this-many seconds is not filtered, even if they then move off quickly.")
+    max_contact_zone_frac: float = Field(default=0.30, gt=0.0, le=1.0,
+        description="Zone editor warning: a contact zone (shelf, cash drawer, cabinet) covering more than this share "
+                    "of the picture is too large to judge hands reliably - split it or draw it tighter.")
 
 
 class PersonScoreConfig(BaseModel):
