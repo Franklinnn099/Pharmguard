@@ -808,3 +808,18 @@ sits at the staff member's own waist. The laptop view shows a green "TRANSACTION
 strip; box labels show the stage (and PAID after); the phone label too.
 **Limits:** pose cannot see money or goods, so a "handover" is two hands meeting over the counter; card payments
 never touch the drawer, so they end as abandoned (not paid) - there is no card-terminal zone.
+
+**Step 5: customer rules.** Each rule fires **once per person** at its configured level (`off` / `REVIEW` / `ALARM`)
+straight into `AlertManager` (cooldown, siren for ALARM, clip, event store) with an operator title and one
+plain-English reason. **Rule events are not added to the suspicion score** (changed from the step 1 plan after review:
+two REVIEW-level rules would otherwise add up to an ALARM); the box turns amber/red for the rule's level.
+- **Exit without paying** (REVIEW): entering an `exit` zone (`exit_enter_sec` 0.5 s, or leaving view while entering it)
+  with no sale completed since a **shelf -> bag/pocket movement** (owner decision 3; `exit_requires_concealment: false`
+  gives the literal "any shelf contact" rule, which flags every browser who buys nothing).
+- **Paid customer bagging** (decision 4): the grab-and-conceal engine asks the pharmacy rules for a sale completed in
+  the last `paid_grace_sec` (120 s); an item taken from a shelf **before** that sale and put into a bag/pocket is
+  logged as "put away after paying", not concealment. A shelf contact after paying re-arms the normal rule.
+- **Customer in the staff area** (ALARM, after `customer_staff_area_sec` 1 s), **customer wrist in the cash drawer**
+  (ALARM), **customer wrist in the controlled cabinet** (ALARM; torso exclusion applies, as for shelves).
+- **Loitering** (REVIEW): `loiter_sec` (300 s) at the shelves, added up, reset by a counter visit. Owner-requested
+  exception to the browsing cap (CLAUDE.md §4.5): it is a separate rule, not browsing score, and its time is long.

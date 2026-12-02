@@ -22,7 +22,7 @@ All timing uses the FRAME timestamp passed to ``analyze`` (live clock or video t
 from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Deque, Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Deque, Dict, List, Optional, Sequence, Tuple
 import time
 
 import numpy as np
@@ -48,6 +48,12 @@ class BehaviorEventType(str, Enum):
     TRANSACTION_CHANGE = "TRANSACTION_CHANGE"
     TRANSACTION_COMPLETED = "TRANSACTION_COMPLETED"
     TRANSACTION_ABANDONED = "TRANSACTION_ABANDONED"   # handover, then no drawer step in time
+    # Pharmacy rules (pharmacy.py): each fires once per person at its configured level (REVIEW or ALARM).
+    EXIT_WITHOUT_PAYING = "EXIT_WITHOUT_PAYING"
+    CUSTOMER_IN_STAFF_AREA = "CUSTOMER_IN_STAFF_AREA"
+    CUSTOMER_HAND_IN_DRAWER = "CUSTOMER_HAND_IN_DRAWER"
+    CUSTOMER_HAND_IN_CABINET = "CUSTOMER_HAND_IN_CABINET"
+    LOITERING = "LOITERING"
     SUSPICION_REVIEW = "SUSPICION_REVIEW"          # WARNING: staff should review
     SUSPICION_ALERT = "SUSPICION_ALERT"            # ALERT: alarm
     INCIDENT_CLOSED = "INCIDENT_CLOSED"
@@ -71,6 +77,7 @@ class BehaviorEvent:
     score: float = 0.0
     reasons: List[str] = field(default_factory=list)
     incident_id: int = 0
+    title: str = ""          # operator-facing title (pharmacy rules); empty = derived from the event type
 
 
 @dataclass
@@ -144,6 +151,9 @@ class PharmacyBehaviorAnalyzer:
         self._incident_counter = 0
         self._zone_activity: Dict[str, str] = {}
         self._now = 0.0
+        # Set by the pipeline to the pharmacy rules: (track id, now) -> when that customer's sale completed, if
+        # still inside the paid grace period, else None. A shelf item put away after paying is not concealment.
+        self.paid_at: Callable[[int, float], Optional[float]] = lambda tid, now: None
 
     # ------------------------------------------------------------------ scoring
     def _decay(self, age: float) -> float:
@@ -305,7 +315,9 @@ class PharmacyBehaviorAnalyzer:
             if hs.bag_since is None:
                 hs.bag_since = now
             if now - hs.bag_since >= cfg.bag_hold_sec:
-                if carrying and hs.bag_since - hs.last_contact_end <= cfg.carry_window_sec:
+                if carrying and self._paid_for(tid, hs, now):
+                    self._paid_put_away(tid, hand.side, "a bag", hs, now, events)
+                elif carrying and hs.bag_since - hs.last_contact_end <= cfg.carry_window_sec:
                     gap = max(0.0, hs.bag_since - hs.last_contact_end)
                     self._on_concealment(st, tid, hand.side, "bag", hs.last_contact_zone, gap, now, events)
                     hs.carry_consumed = True
@@ -323,7 +335,9 @@ class PharmacyBehaviorAnalyzer:
         if hand.in_pocket and not hand.in_bag:
             if hs.pocket_since is None:
                 hs.pocket_since = now
-            if (carrying and now - hs.pocket_since >= cfg.pocket_hold_sec
+            if carrying and now - hs.pocket_since >= cfg.pocket_hold_sec and self._paid_for(tid, hs, now):
+                self._paid_put_away(tid, hand.side, "pocket", hs, now, events)
+            elif (carrying and now - hs.pocket_since >= cfg.pocket_hold_sec
                     and hs.pocket_since - hs.last_contact_end <= cfg.carry_window_sec):
                 gap = max(0.0, hs.pocket_since - hs.last_contact_end)
                 self._on_concealment(st, tid, hand.side, "pocket", hs.last_contact_zone, gap, now, events)
@@ -333,6 +347,19 @@ class PharmacyBehaviorAnalyzer:
 
         if carrying and now - hs.last_contact_end > cfg.carry_window_sec + max(cfg.pocket_hold_sec, cfg.bag_hold_sec):
             hs.carry_consumed = True   # carry window expired without a transfer: ordinary handling
+
+    def _paid_for(self, tid: int, hs: HandState, now: float) -> bool:
+        """The item came off the shelf BEFORE a sale that completed within the paid grace period."""
+        paid = self.paid_at(tid, now)
+        return paid is not None and hs.last_contact_end is not None and hs.last_contact_end <= paid
+
+    def _paid_put_away(self, tid: int, side: str, what: str, hs: HandState, now: float,
+                       events: List[BehaviorEvent]) -> None:
+        hs.carry_consumed = True
+        hs.bag_reach_reported = True
+        events.append(BehaviorEvent(BehaviorEventType.BAG_REACH, tid, hs.last_contact_zone or "", now,
+                                    description=f"Person #{tid} {side} hand put an item into {what} after paying "
+                                                f"(not counted as concealment)."))
 
     def _on_contact(self, st: PersonState, tid: int, side: str, zone: str, now: float,
                     events: List[BehaviorEvent]) -> None:

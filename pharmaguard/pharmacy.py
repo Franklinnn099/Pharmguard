@@ -20,6 +20,13 @@ Transactions (one state machine per customer; information only, they never raise
     The transaction completes at CHANGE, when the change window runs out, or when the customer leaves the counter after
     PAYMENT; the customer is then PAID. A handover with no drawer step in time is ABANDONED (e.g. a card payment).
 
+Customer rules (each fires ONCE per person at its configured level: "off" / "REVIEW" / "ALARM")
+  * exit without paying: shelf -> bag/pocket movement, then the exit zone, with no completed transaction since
+  * customer in the staff area; customer wrist in the cash drawer or the controlled cabinet
+  * loitering: at the shelves for ``loiter_sec`` (added up) with no counter visit
+  Rule events go straight to the alert manager at their level; they are not added to the suspicion score, so two
+  REVIEW-level rules never add up to an ALARM. Wording is for staff review: never theft or intent.
+
 All timing uses the FRAME timestamp (live clock or video time), never frame counts.
 """
 
@@ -33,6 +40,14 @@ from pharmaguard.config import PharmacyConfig, ShelfZone
 from pharmaguard.interaction import box_overlap_fraction_with_polygon, point_in_polygon
 from pharmaguard.tracker import TrackingResult
 
+LEVEL_REVIEW, LEVEL_ALERT = 1, 2      # same numbers as behavior.py (box colours)
+RULE_TITLES = {
+    E.EXIT_WITHOUT_PAYING: "EXIT WITHOUT A COMPLETED SALE",
+    E.CUSTOMER_IN_STAFF_AREA: "CUSTOMER IN STAFF AREA",
+    E.CUSTOMER_HAND_IN_DRAWER: "CUSTOMER HAND IN CASH DRAWER",
+    E.CUSTOMER_HAND_IN_CABINET: "CUSTOMER HAND IN CONTROLLED CABINET",
+    E.LOITERING: "LONG STAY AT SHELVES",
+}
 ROLE_PENDING, ROLE_CUSTOMER, ROLE_STAFF = "pending", "customer", "staff"
 ROLE_LABELS = {ROLE_PENDING: "staff?", ROLE_CUSTOMER: "customer", ROLE_STAFF: "staff"}
 HANDOVER, PAYMENT, CHANGE, PAID = "HANDOVER", "PAYMENT", "CHANGE", "PAID"
@@ -78,6 +93,17 @@ class TrackState:
     handover_since: Dict[int, float] = field(default_factory=dict)   # customer: staff tid -> wrists close since
     txn: Optional[Transaction] = None                       # customer's transaction in progress
     paid_at: Optional[float] = None                          # customer: when their last transaction completed
+    # Customer rules
+    fired: set = field(default_factory=set)                 # rule event types already raised for this person
+    level: int = 0                                           # highest rule level raised (box colour)
+    last_shelf: Optional[Tuple[float, str]] = None           # (t, shelf) of the last shelf contact
+    last_conceal: Optional[Tuple[float, str, str]] = None    # (t, shelf, "bag"/"pocket"); cleared when put back
+    in_exit: Held = field(default_factory=Held)
+    in_staff_area_as_customer: Held = field(default_factory=Held)
+    hand_in_drawer_as_customer: Held = field(default_factory=Held)
+    hand_in_cabinet: Held = field(default_factory=Held)
+    shelf_time: float = 0.0                                  # seconds at the shelves since the last counter visit
+    last_t: Optional[float] = None
 
 
 class PharmacyRules:
@@ -116,6 +142,17 @@ class PharmacyRules:
         """Sales in progress: (customer tid, staff tid, stage)."""
         return [(tid, tr.txn.staff, tr.txn.stage) for tid, tr in self.tracks.items() if tr.txn is not None]
 
+    def level(self, tid: int) -> int:
+        tr = self.tracks.get(tid)
+        return tr.level if tr is not None else 0
+
+    def paid_within_grace(self, tid: int, now: float) -> Optional[float]:
+        """When this customer's sale completed, if within ``paid_grace_sec``; else None (behaviour-engine hook)."""
+        tr = self.tracks.get(tid)
+        if tr is None or tr.paid_at is None or now - tr.paid_at > self.config.paid_grace_sec:
+            return None
+        return tr.paid_at
+
     def is_paid(self, tid: int) -> bool:
         tr = self.tracks.get(tid)
         return tr is not None and tr.paid_at is not None
@@ -140,14 +177,19 @@ class PharmacyRules:
 
     # ------------------------------------------------------------------ main
     def update(self, tracking_result: TrackingResult, frame_width: int, frame_height: int, timestamp: float,
-               analyzer: Optional[PharmacyBehaviorAnalyzer] = None) -> List[BehaviorEvent]:
-        """Advance every track by one frame. ``analyzer`` supplies the wrists it observed this frame."""
+               analyzer: Optional[PharmacyBehaviorAnalyzer] = None,
+               behavior_events: Sequence[BehaviorEvent] = ()) -> List[BehaviorEvent]:
+        """Advance every track by one frame. ``analyzer`` supplies the wrists it observed this frame and
+        ``behavior_events`` its shelf / concealment events (for the exit rule)."""
         now = float(timestamp)
         cfg = self.config
         events: List[BehaviorEvent] = []
         staff_polys = self._polys("staff_area", frame_width, frame_height)
         counter_polys = self._polys("counter", frame_width, frame_height)
         drawer_polys = self._polys("cash_drawer", frame_width, frame_height)
+        cabinet_polys = self._polys("controlled_cabinet", frame_width, frame_height)
+        exit_polys = self._polys("exit", frame_width, frame_height)
+        self._note_shelf_events(behavior_events)
 
         wrists: Dict[int, List[Point]] = {}
         in_staff_area: Dict[int, bool] = {}
@@ -162,6 +204,10 @@ class PharmacyRules:
             if tr.role == ROLE_CUSTOMER:
                 at = counter_polys and self._in_area(person.current_box, counter_polys) is not None
                 tr.at_counter.update(bool(at), now, cfg.counter_leave_sec if tr.at_counter.on else cfg.wrist_debounce_sec)
+                obs = view.observation if view else None
+                self._customer_rules(tid, tr, person.current_box, wrists[tid], obs, in_staff_area[tid],
+                                     staff_polys, drawer_polys, cabinet_polys, exit_polys, now, events)
+            tr.last_t = now
 
         staff_ids = [t for t in wrists if self.tracks[t].role == ROLE_STAFF and in_staff_area.get(t)]
         customer_ids = [t for t in wrists if self.tracks[t].role == ROLE_CUSTOMER]
@@ -181,7 +227,80 @@ class PharmacyRules:
             tr = self.tracks.pop(tid, None)
             if tr is not None and tr.txn is not None:
                 self._finish(tid, tr, now, events, left=True)
+            if tr is not None and tr.role == ROLE_CUSTOMER and (tr.in_exit.on or tr.in_exit.since is not None):
+                self._check_exit(tid, tr, "the exit", now, events)    # left view through the exit
         return events
+
+    # ------------------------------------------------------------------ customer rules
+    def _note_shelf_events(self, behavior_events: Sequence[BehaviorEvent]) -> None:
+        for e in behavior_events:
+            tr = self.tracks.get(e.tracker_id)
+            if tr is None:
+                continue
+            if e.event_type == E.SHELF_CONTACT:
+                tr.last_shelf = (e.timestamp, e.zone_name)
+            elif e.event_type in (E.HAND_TO_BAG, E.HAND_TO_POCKET):
+                tr.last_conceal = (e.timestamp, e.zone_name, "bag" if e.event_type == E.HAND_TO_BAG else "pocket")
+            elif e.event_type == E.RETURNED_TO_SHELF:
+                tr.last_conceal = None                     # the item went back to the shelf
+
+    def _customer_rules(self, tid, tr, box, wrists, obs, in_staff_area, staff_polys, drawer_polys, cabinet_polys,
+                        exit_polys, now, events) -> None:
+        cfg = self.config
+        exit_zone = self._in_area(box, exit_polys) if exit_polys else None
+        if tr.in_exit.update(exit_zone is not None, now, cfg.exit_enter_sec) == "enter":
+            self._check_exit(tid, tr, exit_zone, now, events)
+
+        if tr.in_staff_area_as_customer.update(in_staff_area, now, cfg.customer_staff_area_sec) == "enter":
+            area = self._in_area(box, staff_polys) or "the staff area"
+            self._fire(tid, tr, E.CUSTOMER_IN_STAFF_AREA, cfg.customer_in_staff_area, area, now,
+                       f"Customer #{tid} (first seen on the shop floor) has been in {area} for "
+                       f"{cfg.customer_staff_area_sec:.0f}s or more", events)
+
+        drawer = self._point_in_any(wrists, drawer_polys)
+        if tr.hand_in_drawer_as_customer.update(drawer is not None, now, cfg.wrist_debounce_sec) == "enter":
+            self._fire(tid, tr, E.CUSTOMER_HAND_IN_DRAWER, cfg.customer_hand_in_drawer, drawer, now,
+                       f"Customer #{tid} hand went into the cash drawer ({drawer})", events)
+
+        # Cabinet: same torso rule as shelves - a hand held in front of the body is not "in" a cabinet behind it.
+        torso = getattr(obs, "torso_box", None)
+        reach = [p for p in wrists if torso is None or not (torso[0] <= p[0] <= torso[2] and torso[1] <= p[1] <= torso[3])]
+        cabinet = self._point_in_any(reach, cabinet_polys)
+        if tr.hand_in_cabinet.update(cabinet is not None, now, cfg.wrist_debounce_sec) == "enter":
+            self._fire(tid, tr, E.CUSTOMER_HAND_IN_CABINET, cfg.customer_hand_in_cabinet, cabinet, now,
+                       f"Customer #{tid} hand went into the controlled cabinet ({cabinet})", events)
+
+        dt = min(1.0, now - tr.last_t) if tr.last_t is not None else 0.0    # cap: a long gap is not loitering
+        if tr.at_counter.on:
+            tr.shelf_time = 0.0
+        elif obs is not None and obs.near_zones:
+            tr.shelf_time += dt
+            if tr.shelf_time >= cfg.loiter_sec:
+                self._fire(tid, tr, E.LOITERING, cfg.loitering, obs.near_zones[0], now,
+                           f"Customer #{tid} has been at the shelves for {tr.shelf_time / 60:.0f} min "
+                           f"without going to the counter", events)
+
+    def _check_exit(self, tid, tr, exit_zone, now, events) -> None:
+        cfg = self.config
+        took = tr.last_conceal if cfg.exit_requires_concealment else tr.last_shelf
+        if took is None or (tr.paid_at is not None and tr.paid_at >= took[0]):
+            return
+        what = (f"moved an item from {took[1]} to a {took[2]} {now - took[0]:.0f}s earlier"
+                if cfg.exit_requires_concealment else f"touched {took[1]} {now - took[0]:.0f}s earlier")
+        self._fire(tid, tr, E.EXIT_WITHOUT_PAYING, cfg.exit_without_paying, exit_zone, now,
+                   f"Customer #{tid} {what} and reached {exit_zone} with no completed transaction", events)
+
+    def _fire(self, tid, tr, rule, level: str, zone: str, now: float, reason: str, events) -> None:
+        """Raise a rule once per person at its configured level (off / REVIEW / ALARM)."""
+        if level == "off" or rule in tr.fired:
+            return
+        tr.fired.add(rule)
+        alarm = level == "ALARM"
+        tr.level = max(tr.level, LEVEL_ALERT if alarm else LEVEL_REVIEW)
+        events.append(BehaviorEvent(
+            rule, tid, zone or "", now, severity="ALERT" if alarm else "WARNING", reasons=[reason],
+            title=f"{RULE_TITLES[rule]} - {'ALARM' if alarm else 'for staff review'}: {zone} (person #{tid})",
+            description=f"{'ALARM' if alarm else 'For staff review'}: {reason}."))
 
     def _point_in_any(self, pts: List[Point], polys) -> Optional[str]:
         for pt in pts:

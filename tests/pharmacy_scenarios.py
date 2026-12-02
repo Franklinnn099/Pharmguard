@@ -125,6 +125,7 @@ def run_scene(actors: Sequence[Actor], zones: List[ShelfZone], fps: float = 9.0,
     """Drive the behaviour engine + pharmacy rules frame by frame, like the pipeline does."""
     analyzer = PharmacyBehaviorAnalyzer(zones, behavior or BehaviorConfig())
     rules = PharmacyRules(zones, pharmacy or PharmacyConfig())
+    analyzer.paid_at = rules.paid_within_grace
     scene = Scene(analyzer=analyzer, rules=rules)
     plans = {a.tid: (a, a.states(fps)) for a in actors}
     n = max(len(p) for _, p in plans.values()) + int(tail * fps)
@@ -146,8 +147,9 @@ def run_scene(actors: Sequence[Actor], zones: List[ShelfZone], fps: float = 9.0,
             if actor.bag:
                 bags.append(bag_at(cx))
         res = TrackingResult(tracked_persons=dict(persons), active_ids=list(persons), new_ids=[], lost_ids=lost)
-        scene.events += analyzer.analyze(res, W, H, timestamp=t, bag_boxes=bags)
-        scene.events += rules.update(res, W, H, t, analyzer=analyzer)
+        beh = analyzer.analyze(res, W, H, timestamp=t, bag_boxes=bags)
+        scene.events += beh
+        scene.events += rules.update(res, W, H, t, analyzer=analyzer, behavior_events=beh)
         for tid in persons:
             r = rules.role(tid)
             hist = scene.roles.setdefault(tid, [])

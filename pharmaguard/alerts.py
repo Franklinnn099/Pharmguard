@@ -120,6 +120,8 @@ class AlertManager:
 
     def _format_alert_title(self, event: BehaviorEvent) -> str:
         """Clear, non-accusatory titles: the system flags interactions for human review."""
+        if event.title:
+            return event.title
         zone = event.zone_name or "shelf"
         if event.event_type == BehaviorEventType.SUSPICION_ALERT:
             return f"SUSPICIOUS SEQUENCE - review now: {zone} (person #{event.tracker_id})"

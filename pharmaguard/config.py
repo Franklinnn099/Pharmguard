@@ -251,6 +251,10 @@ class BehaviorConfig(BaseModel):
                     "(bag/pocket transfers, exit) has decayed below this; browsing evidence is ignored here.")
 
 
+# A pharmacy rule's level: "off", "REVIEW" (visual warning for staff review) or "ALARM" (siren).
+RuleLevel = Literal["off", "REVIEW", "ALARM"]
+
+
 class PharmacyConfig(BaseModel):
     """Pharmacy layout rules (zone types other than 'shelf'). All times are seconds of FRAME time, never frames.
 
@@ -283,6 +287,30 @@ class PharmacyConfig(BaseModel):
     counter_leave_sec: float = Field(default=1.0, ge=0.0,
         description="A customer counts as having left the counter after being away from it this long "
                     "(box jitter at the edge of the counter zone must not end a sale).")
+    paid_grace_sec: float = Field(default=120.0, ge=0.0,
+        description="After a completed transaction, the customer may put items into a bag or pocket for this long "
+                    "without the grab-and-conceal rule firing - for items picked up BEFORE paying. A new shelf "
+                    "contact after paying re-arms the rule, so one payment does not cover everything taken later.")
+    # --- Customer rules. Each fires once per person; level "off" / "REVIEW" / "ALARM".
+    exit_without_paying: RuleLevel = Field(default="REVIEW",
+        description="Customer enters an exit zone with no completed transaction after taking an item from a shelf "
+                    "to a bag or pocket.")
+    exit_requires_concealment: bool = Field(default=True,
+        description="True: 'exit without paying' needs a shelf -> bag/pocket movement first. False: ANY shelf contact "
+                    "counts - this flags every customer who browses and buys nothing, so keep True unless staged "
+                    "footage shows it is needed.")
+    exit_enter_sec: float = Field(default=0.5, ge=0.0, description="Time in the exit zone before it counts.")
+    customer_in_staff_area: RuleLevel = Field(default="ALARM",
+        description="A customer (seen on the shop floor first) is in the staff area.")
+    customer_staff_area_sec: float = Field(default=1.0, ge=0.0,
+        description="How long a customer must be in the staff area before the rule fires.")
+    customer_hand_in_drawer: RuleLevel = Field(default="ALARM", description="A customer's wrist enters the cash drawer.")
+    customer_hand_in_cabinet: RuleLevel = Field(default="ALARM",
+        description="A customer's wrist enters the controlled cabinet.")
+    loitering: RuleLevel = Field(default="REVIEW",
+        description="A customer stays at the shelves for loiter_sec without visiting the counter.")
+    loiter_sec: float = Field(default=300.0, gt=0.0,
+        description="Time at the shelves (added up, reset by a counter visit) before 'loitering' fires. 5 minutes.")
 
 
 class AlertConfig(BaseModel):

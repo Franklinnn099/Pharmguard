@@ -80,6 +80,7 @@ class PharmaGuardPipeline:
         self.tracker = ByteTrackerWrapper(self.config.tracker)
         self.behavior_analyzer = PharmacyBehaviorAnalyzer(self.config.zones, self.config.behavior)
         self.pharmacy = PharmacyRules(self.config.zones, self.config.pharmacy)
+        self.behavior_analyzer.paid_at = self.pharmacy.paid_within_grace
         self.object_detector: Optional[BaseDetector] = None
         if self.config.objects.enabled:
             oc = self.config.objects
@@ -222,7 +223,8 @@ class PharmaGuardPipeline:
         t_beh_start = time.perf_counter()
         behavior_events = self.behavior_analyzer.analyze(
             tracking_result, frame_width=w, frame_height=h, timestamp=ts, bag_boxes=self.bag_boxes)
-        behavior_events += self.pharmacy.update(tracking_result, w, h, ts, analyzer=self.behavior_analyzer)
+        behavior_events += self.pharmacy.update(tracking_result, w, h, ts, analyzer=self.behavior_analyzer,
+                                                behavior_events=behavior_events)
         t_beh_end = time.perf_counter()
         behavior_ms = (t_beh_end - t_beh_start) * 1000.0
 
@@ -325,6 +327,7 @@ class PharmaGuardPipeline:
         if view is not None:
             view.role = self.pharmacy.role_label(tid)
             view.transaction = self.pharmacy.transaction_stage(tid)
+            view.level = max(view.level, self.pharmacy.level(tid))
         return view
 
     def _overlay_payload(self, tracking_result, zone_activity: Dict[str, Any], w: int, h: int) -> Dict[str, Any]:
