@@ -215,8 +215,11 @@ def test_rule_alarm_reaches_the_siren_with_its_own_title():
     for i in range(len(frames)):
         out = p.process_frame(np.zeros((H, W, 3), np.uint8), timestamp=i / 10)
     alerts = p.alert_manager.alert_history
-    assert [a.event_type for a in alerts] == ["CUSTOMER_IN_STAFF_AREA"]
-    assert alerts[0].title.startswith("CUSTOMER IN STAFF AREA - ALARM") and alerts[0].severity == "ALERT"
+    # Per-person score (TECHNICAL_DECISIONS §26): the rule is an event worth the ALARM threshold, so the visit alarms
+    # at once and the rule shows in the person's history.
+    assert [a.event_type for a in alerts] == ["SUSPICION_ALERT"]
+    assert alerts[0].title.startswith("ALARM - review now: person #") and alerts[0].severity == "ALERT"
+    assert any("customer in staff area: Customer #" in r for r in alerts[0].reasons)
     assert p.alarm.snapshot().sounding
     tid = out.metadata["overlay"]["persons"][0]["id"]
     assert p.person_view(tid).level == 2                     # red box

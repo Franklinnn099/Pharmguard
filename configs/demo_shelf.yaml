@@ -234,3 +234,45 @@ scene:
   # Lying = person box at least this much wider than tall, and the shoulder-hip line within 35 degrees of horizontal
   # when visible.
   lying_aspect: 1.2
+
+score:
+  # Cross-zone reasoning: every person keeps a history of their visit; each event adds or subtracts points.
+  # REVIEW / ALARM when the score crosses a threshold during the visit, or when the person leaves (exit zone, or
+  # the tracker dropping them). The alert's reason is the person's history. false = the older per-rule alerts.
+  enabled: true
+  # Score at which the person is shown for review.
+  review_threshold: 3.0
+  # Score at which the alarm sounds.
+  alarm_threshold: 6.0
+  # Shelf contacts alone add at most this much. Must stay below review_threshold (CLAUDE.md 4.5).
+  browsing_cap: 2.0
+  # A new ID may inherit a lost person's history if it appears within this many seconds after the tracker drops them. The verdict for someone who leaves view is decided when the tracker drops them (the clip still shows them); the visit stays open this long for a re-link.
+  relink_window_sec: 10.0
+  # A person must be in (or out of) a zone this long before 'zone entered/left' is recorded.
+  zone_hold_sec: 0.5
+  # Appearance model for the re-link (BoT-SORT's ReID encoder). Missing file = clothing-colour histogram instead.
+  reid_model: yolo11n-cls.pt
+  # How often a visible person's appearance is re-measured (only people with a history; at most one person per frame). ReID costs ~33 ms per person on the laptop CPU.
+  reid_refresh_sec: 3.0
+  # Minimum appearance (ReID) similarity for a new ID to inherit a lost person's history.
+  relink_min_similarity: 0.8
+  # Points per event (negative = reassuring). This list REPLACES the defaults, so keep every line.
+  # Pharmacy rules not listed count at their level: ALARM = alarm_threshold, REVIEW = review_threshold.
+  points:
+    zone_entered: 0.0
+    zone_left: 0.0
+    shelf_contact: 1.0
+    item_returned: -1.0
+    hand_to_pocket: 2.0
+    hand_to_bag: 3.0
+    handover: 0.0
+    transaction_completed: -4.0
+    exit: 0.0
+    exit_after_concealment_unpaid: 3.0
+    customer_in_staff_area: 6.0
+    customer_hand_in_drawer: 6.0
+    customer_hand_in_cabinet: 6.0
+    staff_drawer_to_bag: 6.0
+    staff_cabinet_to_bag: 6.0
+    drawer: 0.0
+    transaction_abandoned: 0.0

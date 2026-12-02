@@ -572,8 +572,11 @@ class DisplayConfig(BaseModel):
 class PersonScoreConfig(BaseModel):
     """Per-person event history and score (cross-zone reasoning, pharmaguard/ledger.py). Each event in a person's
     visit adds or subtracts points; the verdict (OK / REVIEW / ALARM) is decided when the score crosses a threshold
-    or when the person exits. Alerts show the person's event history as the reason. NOT YET WIRED into the
-    pipeline (2026-12-02): see TECHNICAL_DECISIONS §26 for the remaining steps."""
+    or when the person exits. Alerts show the person's event history as the reason (TECHNICAL_DECISIONS §26).
+    Pharmacy rules not listed in ``points`` count at their configured level: ALARM = alarm_threshold,
+    REVIEW = review_threshold, so they still alarm / show at once and appear in the history."""
+    enabled: bool = Field(default=True,
+        description="Per-person score decides REVIEW/ALARM. Off = the older per-rule alerts (each rule on its own).")
     review_threshold: float = Field(default=3.0, gt=0, description="Score at which the person is shown for review.")
     alarm_threshold: float = Field(default=6.0, gt=0, description="Score at which the alarm sounds.")
     browsing_cap: float = Field(default=2.0, ge=0,
@@ -591,9 +594,20 @@ class PersonScoreConfig(BaseModel):
         # former instant ALARM rules: worth the alarm threshold on their own, so they still alarm at once
         "customer_in_staff_area": 6.0, "customer_hand_in_drawer": 6.0, "customer_hand_in_cabinet": 6.0,
         "staff_drawer_to_bag": 6.0, "staff_cabinet_to_bag": 6.0,
+        "drawer": 0.0, "transaction_abandoned": 0.0,
     }, description="Points per event kind (negative = reassuring). Unknown kinds count 0.")
-    relink_window_sec: float = Field(default=20.0, ge=0,
-        description="A new ID may inherit a lost person's history if it appears within this many seconds.")
+    relink_window_sec: float = Field(default=10.0, ge=0,
+        description="A new ID may inherit a lost person's history if it appears within this many seconds after "
+                    "the tracker drops them. The verdict for someone who leaves view is decided when the tracker "
+                    "drops them (the clip still shows them); the visit stays open this long for a re-link.")
+    zone_hold_sec: float = Field(default=0.5, ge=0,
+        description="A person must be in (or out of) a zone this long before 'zone entered/left' is recorded.")
+    reid_model: str = Field(default="yolo11n-cls.pt",
+        description="Appearance model for the re-link (BoT-SORT's ReID encoder). Missing file = clothing-colour "
+                    "histogram instead.")
+    reid_refresh_sec: float = Field(default=3.0, gt=0,
+        description="How often a visible person's appearance is re-measured (only people with a history; at most "
+                    "one person per frame). ReID costs ~33 ms per person on the laptop CPU.")
     relink_min_similarity: float = Field(default=0.80, ge=0, le=1,
         description="Minimum appearance (ReID) similarity for a new ID to inherit a lost person's history.")
 

@@ -43,6 +43,8 @@ pharmguard/
 │   ├── interaction.py              # Per-frame hand geometry: wrist in shelf / pocket / bag (stateless)
 │   ├── behavior.py                 # Temporal sequences, decaying suspicion score, incident latching
 │   ├── pharmacy.py                 # Zone-typed rules: roles, counter transactions, customer/staff/area rules
+│   ├── ledger.py                   # Per-person visit history + points -> OK / REVIEW / ALARM verdict
+│   ├── person_score.py             # Feeds the ledger from behaviour/pharmacy events, exits, ReID re-link
 │   ├── scene.py                    # Camera tampering, after hours, knife (off), person on the floor
 │   ├── alerts.py                   # AlertManager (throttling, severity grading, JSONL logging)
 │   ├── alarm.py                    # AlarmController: sound once per incident, ack/reset/test, audit
@@ -130,7 +132,7 @@ python benchmark.py
 2. **Abstract Detectors**: All detection backends must inherit from `BaseDetector` in `pharmaguard/detector.py`. This ensures we can switch to Apache 2.0 models (e.g. RT-DETR) without modifying downstream trackers.
 3. **Normalized Coordinates**: Always represent visual zones and regions of interest (ROI) in normalized floats `[0.0, 1.0]` so they remain resolution-independent across varying webcam cameras.
 4. **Hands, not feet, for shelf interaction**: a shelf contact is a wrist keypoint inside a shelf polygon AND outside the person's own torso box. The old feet-point rule applies only to full-body CCTV views and is not used by the behaviour engine.
-5. **Alert discipline**: alerts come only from the behaviour engine's per-incident latch (one REVIEW, one ALERT per incident), then pass through `AlertManager.process_behavior_events()` cooldowns as a safety net. Browsing evidence is capped below the review threshold, so never raise that cap without staged-footage evidence. Wording is 'for staff review', never theft or intent.
+5. **Alert discipline**: per-person alerts come only from the visit score (`person_score.py`: one REVIEW, one ALARM per visit, history as the reason; `score.enabled: false` = the older per-incident latch and per-rule alerts), then pass through `AlertManager.process_behavior_events()` cooldowns as a safety net. Browsing evidence is capped below the review threshold, so never raise that cap without staged-footage evidence. Wording is 'for staff review', never theft or intent.
 6. **No Silent Changes**: Whenever schemas, thresholds, or dependencies change, update `PROJECT_STATUS.md` and `TECHNICAL_DECISIONS.md`.
 7. **Type Annotations**: Use Python type hints throughout all modules. Validate dataclasses or Pydantic models for configuration.
 8. **Real-time transport rules (measured, see TECHNICAL_DECISIONS §3)**: return frames as JPEG (never Gradio's default WebP), request a 640x480 webcam capture, downscale server-side, and keep the per-frame stream event image-only (panels refresh via a 1 Hz timer). The primary live path is the fast stream (`POST /pg/frame`, several frames in flight, §12); keep processing strictly in frame order.

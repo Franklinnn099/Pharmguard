@@ -144,7 +144,7 @@ def test_end_to_end_shelf_to_bag_sequence_raises_one_review_and_one_alert():
 
     assert [a.severity for a in alerts] == ["WARNING", "ALERT"]
     alert = alerts[1]
-    assert alert.score >= config.behavior.alert_threshold
+    assert alert.score >= config.score.alarm_threshold          # visit score at exit (TECHNICAL_DECISIONS §26)
     assert alert.incident_id == alerts[0].incident_id
     assert any("bag" in r for r in alert.reasons)
     assert "review" in alert.title.lower()

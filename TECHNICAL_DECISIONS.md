@@ -916,27 +916,53 @@ phone pipeline (`pipeline.object_scan_on`; off = no new scans, boxes cleared, sc
 tracking). First switch-on loads the model when started with `start_demo.bat fast` (a few seconds). A phone already
 streaming keeps its upload width (640 px when started fast) until it reconnects. `/api/cameras` reports `objects_on`.
 
-## 26. Cross-Zone Reasoning: Per-Person Event History + Score (2026-12-02, owner request, IN PROGRESS)
+## 26. Cross-Zone Reasoning: Per-Person Event History + Score (2026-12-02, owner request)
 
 Owner decisions (2026-12-02): (1) keep the ByteTrack tracker and add a **ReID re-link layer** (BoT-SORT's ReID
-encoder, `yolo11n-cls.pt`, downloaded with permission): when a new ID appears within `score.relink_window_sec` of a
-lost one and appearance similarity >= `score.relink_min_similarity`, the new ID inherits the history. CPU cost only on
-lost/new IDs, not per frame. (2) Former instant ALARM rules (customer in staff area / drawer / cabinet, staff
-drawer/cabinet -> bag) become events worth the ALARM threshold, so they still alarm at once and appear in the history.
-Camera-wide rules (tampering, after hours, person on floor, no staff, crowded staff area, bag in staff area) stay as
-they are. Single camera only.
+encoder from Ultralytics, `yolo11n-cls.pt`, downloaded with permission) instead of running BoT-SORT + ReID on every
+frame; (2) former instant ALARM rules become history events worth the ALARM threshold, so they still alarm at once.
+Camera-wide rules (tampering, after hours, person on floor, no staff, crowded staff area, bag in staff area: person #0)
+are unchanged. Single camera only.
 
-**Done:** `pharmaguard/ledger.py` (`PersonLedger`): timestamped events per track, configurable points
-(`config.score.points`), browsing cap (2 < REVIEW 3 < ALARM 6, validated), REVIEW/ALARM raised once per visit when
-crossed, final verdict at exit (exit after an unpaid bag/pocket +3; an item counts as paid if a sale completed after
-the shelf contact it came from), history as the reason, `relink()`. `tests/test_ledger.py`: normal purchase OK,
-walk-out ALARM, mixed REVIEW, browsing cap, instant-rule alarm, once per visit, relink.
+**How it works** (`pharmaguard/ledger.py` `PersonLedger`, `pharmaguard/person_score.py` `PersonScoreEngine`, config
+`score:`, on by default; `score.enabled: false` restores the older per-rule alerts).
+- Every person keeps a timestamped history: zone entered / left (any zone type, box overlap >= `area_min_overlap`,
+  held `zone_hold_sec` 0.5 s), shelf contact, item returned, hand to pocket / bag, handover, drawer (payment step),
+  transaction completed / abandoned, the pharmacy rules, re-link, exit.
+- Points (`score.points`): shelf contact +1 (all shelf contacts together capped at `browsing_cap` 2, below REVIEW:
+  browsing alone can never alert), item returned -1, hand to pocket +2, hand to bag +3, transaction completed -4,
+  exit after an unpaid bag/pocket +3, former instant ALARM rules +6. Pharmacy rules not listed count at their configured
+  level (ALARM = `alarm_threshold`, REVIEW = `review_threshold`); rules set to `off` never reach it.
+- Verdict: REVIEW at `review_threshold` 3, ALARM at `alarm_threshold` 6 (validated: cap < REVIEW < ALARM). Raised the
+  first time the score crosses during the visit (once per level per visit), and decided again when the person
+  **exits**: entering an `exit` zone, or the tracker dropping them (2 s unseen). An item counts as paid if a sale
+  completed after the shelf contact it came from (bagging at the counter after paying is a normal purchase).
+- The alert's reasons ARE the history ("t+2.5s hand to bag: Shelf_A (+3)"); monitor and banners show the latest
+  6-8 lines, Event review the whole history. Titles: "ALARM - review now: person #2, visit score 7 at exit".
+- Replaced (dropped from the alert stream when on): the behaviour engine's own REVIEW/ALERT latch, the separate
+  exit-without-paying rule, item-not-returned and left-after-concealment. The behaviour engine still DETECTS the
+  sequences; the score decides.
+- **Leaving view:** the verdict is decided when the tracker drops the person, not later, because the evidence clip's
+  5 s pre-roll must still show them (found while wiring: deciding after the re-link window gave clips of an empty shop).
+  The visit then stays open `relink_window_sec` (10 s) in case they return under a new ID.
+- **Re-link (ReID):** a new ID that appears while someone with a history is missing is embedded once; if its
+  appearance matches a missing person (cosine >= `relink_min_similarity` 0.80), it inherits the history and score
+  (one alarm per level per visit still holds). People with a history are re-measured every `reid_refresh_sec` (3 s),
+  **at most one person per frame**. The model loads on a background thread; clothing-colour histograms are used until
+  it is ready or if `yolo11n-cls.pt` is missing (logged). Bug found by measurement: the detector's `device: auto` is
+  not a torch device and the ReID load silently fell back to colour; now resolved to cuda/cpu and logged.
 
-**Remaining (next session):**
-1. Pipeline wiring: emit ledger events from behavior.py (shelf contact, item returned, pocket/bag transfer),
-   pharmacy.py (handover, transaction completed, zone entered/left, exit, the former instant rules) and from track
-   loss (leaving view = exit after `lost_track_seconds` unless re-linked). Ledger verdicts go to AlertManager with the
-   history lines as reasons; the old behaviour REVIEW/ALERT latch and per-rule alerts are switched off for these events.
-2. ReID re-link: crop embedding with the yolo11n-cls backbone on track lost / track new, cosine similarity, window.
-3. Update tests that expect the old per-rule alerts (`test_behavior.py`, `test_pharmacy_*.py`), add pipeline-level
-   OK / ALARM / REVIEW scenarios, demo_shelf.yaml `score:` section, dashboard history display, measurements.
+**Measured** (laptop CPU, real pose model, bus.jpg 640x480, 3 people, 2 zones, 180 frames per setting):
+ReID embedding 33 ms p50 per person (4 people 105 ms; colour 1.2 ms). Behaviour + rules + score p50 3.4 ms vs 2.1 ms
+without, p95 22.9 ms vs 3.0 ms (one ReID measurement), max 34 ms. Total per frame p50 82 vs 80 ms, p95 121 vs 108 ms.
+
+**Verified** (`tests/test_person_score.py`, `tests/test_ledger.py`): normal purchase = OK, walk-out = REVIEW then ALARM
+at the exit with the history as the reason, mixed case (buys one item, bags a second, leaves) = REVIEW only, each at
+5, 9 and 15 fps; browsing never alerts; staff-area rule alarms at once and is in the history; leaving view without an
+exit zone decides at tracker drop; history survives an ID change by appearance and not across different clothes; the
+re-link window expires; the real ReID model ranks the same person above another (zidane.jpg). Updated tests that
+expected per-rule alerts: the staff-area rule now arrives as a visit ALARM.
+
+**Limits:** synthetic skeletons, not staged footage: false-alarm and miss rates with the score are NOT measured yet.
+A re-link only happens while someone with a history is missing; two people in similar clothes can be swapped
+(threshold 0.80, not calibrated on real footage). Single camera.

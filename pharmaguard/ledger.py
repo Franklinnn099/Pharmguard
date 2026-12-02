@@ -74,10 +74,20 @@ class PersonLedger:
         c = self.config
         return ALARM if score >= c.alarm_threshold else REVIEW if score >= c.review_threshold else OK
 
-    def add(self, track_id: int, kind: str, t: float, detail: str = "") -> Optional[Verdict]:
-        """Record an event. Returns a Verdict the first time the visit reaches REVIEW or ALARM, else None."""
+    def is_open(self, track_id: int) -> bool:
+        """True while this person has a visit in progress (any recorded event)."""
+        return track_id in self._people
+
+    def raised(self, track_id: int) -> str:
+        p = self._people.get(track_id)
+        return p.raised if p else OK
+
+    def add(self, track_id: int, kind: str, t: float, detail: str = "",
+            points: Optional[float] = None) -> Optional[Verdict]:
+        """Record an event. Returns a Verdict the first time the visit reaches REVIEW or ALARM, else None.
+        ``points`` overrides the configured points for this event."""
         p = self._people.setdefault(track_id, _Person())
-        pts = float(self.config.points.get(kind, 0.0))
+        pts = float(self.config.points.get(kind, 0.0) if points is None else points)
         if kind == "shelf_contact":           # browsing alone can never reach REVIEW
             pts = max(0.0, min(pts, self.config.browsing_cap - p.browsing))
             p.browsing += pts
@@ -89,8 +99,10 @@ class PersonLedger:
             return Verdict(track_id, level, p.score, list(p.events), final=False)
         return None
 
-    def exit(self, track_id: int, t: float, detail: str = "") -> Verdict:
+    def exit(self, track_id: int, t: float, detail: str = "", close: bool = True) -> Verdict:
         """The person left: record the exit and return the final verdict for the visit, then forget them.
+        ``close=False`` keeps the visit open (left the view: they may come back under a new ID) and marks the verdict
+        level as raised, so it is not raised twice.
         ``Verdict.level`` is the final level; callers raise an alert only if it is above what was already raised
         (see ``needs_alert``)."""
         p = self._people.setdefault(track_id, _Person())
@@ -107,7 +119,10 @@ class PersonLedger:
             self.add(track_id, "exit_after_concealment_unpaid", t)
         v = Verdict(track_id, self._level(p.score), p.score, list(p.events), final=True)
         v.already_raised = raised_before  # type: ignore[attr-defined]
-        del self._people[track_id]
+        if close:
+            del self._people[track_id]
+        else:
+            p.raised = max(p.raised, v.level, key=_RANK.get)
         return v
 
     @staticmethod

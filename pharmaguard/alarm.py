@@ -204,7 +204,7 @@ def format_alarm_html(snap: AlarmSnapshot, volume: float = 0.25, elem_id: str = 
     def alert_lines(alerts: list) -> str:
         rows = []
         for a in alerts[-3:]:
-            reasons = "".join(f"<li>{escape(r)}</li>" for r in a.reasons[:4])
+            reasons = "".join(f"<li>{escape(r)}</li>" for r in a.reasons[-6:])
             rows.append(
                 f"<div style='margin-top:8px;font-size:14px;'><b>Person #{a.tracker_id}</b> at "
                 f"{escape(a.zone_name)} · {escape(a.timestamp_iso[-8:])} · incident {a.incident_id}"
@@ -235,7 +235,7 @@ def format_alarm_html(snap: AlarmSnapshot, volume: float = 0.25, elem_id: str = 
         return box("#2b2108", "#ffb020",
                    head(f"Review suggested: person #{r.tracker_id} at {escape(r.zone_name)} "
                         f"({escape(r.timestamp_iso[-8:])}) - visual only, no alarm", 16)
-                   + note.format(escape("; ".join(r.reasons[:3]))), "border:1px solid #ffb020;")
+                   + note.format(escape("; ".join(r.reasons[-4:]))), "border:1px solid #ffb020;")
     return box("#141619", "#8b8f96",
                "<span style='color:#3ddc84;'>●</span> Monitoring - no active alarm",
                "border:1px solid #24272c;font-size:13px;letter-spacing:.08em;text-transform:uppercase;")

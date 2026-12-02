@@ -15,7 +15,8 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from pharmaguard.behavior import BehaviorEvent, BehaviorEventType, PharmacyBehaviorAnalyzer
-from pharmaguard.config import BehaviorConfig, PharmacyConfig, ShelfZone
+from pharmaguard.config import BehaviorConfig, PersonScoreConfig, PharmacyConfig, ShelfZone
+from pharmaguard.person_score import PersonScoreEngine
 from pharmaguard.pharmacy import PharmacyRules
 from pharmaguard.tracker import TrackedPerson, TrackingResult
 
@@ -103,6 +104,13 @@ class Scene:
     roles: Dict[int, List[Tuple[float, str]]] = field(default_factory=dict)   # tid -> [(t, role)] changes
     analyzer: Optional[PharmacyBehaviorAnalyzer] = None
     rules: Optional[PharmacyRules] = None
+    scored: List[BehaviorEvent] = field(default_factory=list)   # what the per-person score engine passed on
+    engine: Optional[PersonScoreEngine] = None
+
+    def verdicts(self, tid: Optional[int] = None) -> List[BehaviorEvent]:
+        """REVIEW / ALARM raised by the per-person score (what reaches the AlertManager)."""
+        return [e for e in self.scored if e.event_type in (BehaviorEventType.SUSPICION_REVIEW,
+                BehaviorEventType.SUSPICION_ALERT) and (tid is None or e.tracker_id == tid)]
 
     def of(self, etype: BehaviorEventType, tid: Optional[int] = None) -> List[BehaviorEvent]:
         return [e for e in self.events if e.event_type == etype and (tid is None or e.tracker_id == tid)]
@@ -121,12 +129,16 @@ class Scene:
 def run_scene(actors: Sequence[Actor], zones: List[ShelfZone], fps: float = 9.0,
               pharmacy: Optional[PharmacyConfig] = None, behavior: Optional[BehaviorConfig] = None,
               static_bags: Sequence[np.ndarray] = (), tail: float = 2.0,
-              on_frame: Optional[Callable[[float, "Scene"], None]] = None) -> Scene:
-    """Drive the behaviour engine + pharmacy rules frame by frame, like the pipeline does."""
+              on_frame: Optional[Callable[[float, "Scene"], None]] = None,
+              score: Optional[PersonScoreConfig] = None) -> Scene:
+    """Drive the behaviour engine + pharmacy rules frame by frame, like the pipeline does. With ``score``, the
+    per-person score engine also runs (no image: appearance re-link is off) and its output goes to ``scene.scored``."""
     analyzer = PharmacyBehaviorAnalyzer(zones, behavior or BehaviorConfig())
     rules = PharmacyRules(zones, pharmacy or PharmacyConfig())
     analyzer.paid_at = rules.paid_within_grace
     scene = Scene(analyzer=analyzer, rules=rules)
+    if score is not None:
+        scene.engine = PersonScoreEngine(zones, score, (pharmacy or PharmacyConfig()).area_min_overlap)
     plans = {a.tid: (a, a.states(fps)) for a in actors}
     n = max(len(p) for _, p in plans.values()) + int(tail * fps)
     persons: Dict[int, TrackedPerson] = {}
@@ -149,7 +161,10 @@ def run_scene(actors: Sequence[Actor], zones: List[ShelfZone], fps: float = 9.0,
         res = TrackingResult(tracked_persons=dict(persons), active_ids=list(persons), new_ids=[], lost_ids=lost)
         beh = analyzer.analyze(res, W, H, timestamp=t, bag_boxes=bags)
         scene.events += beh
-        scene.events += rules.update(res, W, H, t, analyzer=analyzer, behavior_events=beh, bag_boxes=bags)
+        rule_ev = rules.update(res, W, H, t, analyzer=analyzer, behavior_events=beh, bag_boxes=bags)
+        scene.events += rule_ev
+        if scene.engine is not None:
+            scene.scored += scene.engine.update(res, None, W, H, t, list(beh) + list(rule_ev))
         for tid in persons:
             r = rules.role(tid)
             hist = scene.roles.setdefault(tid, [])

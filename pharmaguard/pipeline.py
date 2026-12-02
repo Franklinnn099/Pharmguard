@@ -22,6 +22,7 @@ from pharmaguard.tracker import ByteTrackerWrapper, TrackingResult, TrackedPerso
 from pharmaguard.behavior import PharmacyBehaviorAnalyzer, BehaviorEvent, PersonView
 from pharmaguard.pharmacy import PharmacyRules
 from pharmaguard.scene import SceneMonitor
+from pharmaguard.person_score import PersonScoreEngine
 from pharmaguard.config import KNIFE_CLASS
 from pharmaguard.alerts import AlertManager, SecurityAlert
 from pharmaguard.alarm import AlarmController
@@ -84,6 +85,11 @@ class PharmaGuardPipeline:
         self.pharmacy = PharmacyRules(self.config.zones, self.config.pharmacy)
         self.behavior_analyzer.paid_at = self.pharmacy.paid_within_grace
         self.scene = SceneMonitor(self.config.scene)
+        # Cross-zone reasoning: per-person visit history + score decides REVIEW/ALARM (TECHNICAL_DECISIONS §26).
+        self.person_score: Optional[PersonScoreEngine] = (
+            PersonScoreEngine(self.config.zones, self.config.score, self.config.pharmacy.area_min_overlap,
+                              device=self.config.detector.device)
+            if self.config.score.enabled else None)
         self.knife_boxes: List[np.ndarray] = []
         self.knife_confs: List[float] = []
         self._knife_scan_t: Optional[float] = None
@@ -250,6 +256,8 @@ class PharmaGuardPipeline:
             tracking_result, w, ts, role=self.pharmacy.role,
             hands=lambda tid: getattr(self.behavior_analyzer.person_view(tid), "hands", []),
             knife_boxes=self.knife_boxes, knife_confs=self.knife_confs, knife_scan_t=self._knife_scan_t)
+        if self.person_score is not None:
+            behavior_events = self.person_score.update(tracking_result, frame_bgr, w, h, ts, behavior_events)
         self._last_ts = ts
         t_beh_end = time.perf_counter()
         behavior_ms = (t_beh_end - t_beh_start) * 1000.0
@@ -354,7 +362,8 @@ class PharmaGuardPipeline:
         if view is not None:
             view.role = self.pharmacy.role_label(tid)
             view.transaction = self.pharmacy.transaction_stage(tid)
-            view.level = max(view.level, self.pharmacy.level(tid))
+            view.level = (self.person_score.level(tid) if self.person_score is not None
+                          else max(view.level, self.pharmacy.level(tid)))
         return view
 
     def _overlay_payload(self, tracking_result, zone_activity: Dict[str, Any], w: int, h: int) -> Dict[str, Any]:
@@ -492,6 +501,8 @@ class PharmaGuardPipeline:
             self.config.zones = new
             self.behavior_analyzer.zones = new
             self.pharmacy.zones = new
+            if self.person_score is not None:
+                self.person_score.zones = new
             self.scene.pause_tampering(self._last_ts)     # new zones = camera re-aimed: new reference view
         self.event_manager.log(category="SYSTEM", message=f"Monitoring zones updated: {[z.name for z in zones]}")
         if self.store is not None:
@@ -525,6 +536,8 @@ class PharmaGuardPipeline:
             self.behavior_analyzer.reset()
             self.pharmacy.reset()
             self.scene.reset()
+            if self.person_score is not None:
+                self.person_score.reset()
             self.knife_boxes, self.knife_confs = [], []
             self.bag_boxes = []
             self.bag_confs = []

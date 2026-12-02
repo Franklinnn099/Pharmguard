@@ -149,7 +149,7 @@ def _resolve_model(name: str) -> str:
 def _alert_json(a: Any) -> Dict[str, Any]:
     """One alert for the monitor pages: what, who, where, when and the plain-English reasons."""
     return {"title": a.title, "message": a.message, "track_id": a.tracker_id, "time": a.timestamp_iso,
-            "zone": a.zone_name, "severity": a.severity, "reasons": list(a.reasons[:4])}
+            "zone": a.zone_name, "severity": a.severity, "reasons": list(a.reasons[-8:])}   # latest steps of the history
 
 
 class PharmaGuardBridge:
@@ -182,6 +182,7 @@ class PharmaGuardBridge:
             cfg = PharmaGuardConfig()
         cfg.detector.model_name = _resolve_model(cfg.detector.model_name)
         cfg.objects.model_name = _resolve_model(cfg.objects.model_name)
+        cfg.score.reid_model = _resolve_model(cfg.score.reid_model)   # ReID re-link model lives in the repo root
         cfg.recording.camera_id = camera_id      # every stored event says which phone saw it
         cfg.recording.data_dir = _repo_path(cfg.recording.data_dir)
         if cfg.alert.alert_log_file:
