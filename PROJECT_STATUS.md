@@ -4,8 +4,8 @@
 **Milestone**: December 1, 2026 live demonstration
 **Demo setup (decided 2026-11-27)**: **iPhone (rear camera, landscape) + laptop camera server on the same Wi-Fi/hotspot**,
 facing a **mock shelf**. Colab is GPU evidence only (TECHNICAL_DECISIONS §22). Run guide: **`docs/RUN_GUIDE.md`**.
-**Test suite**: 335 passed (`python -m pytest tests/ -v`, dev laptop, CPU, Python 3.13, 2026-12-02, branch `feat/pharmacy-rules`)
-**In progress (branch `feat/pharmacy-rules`)**: pharmacy layout rules, TECHNICAL_DECISIONS §25. Done: zone types (step 2), staff/customer roles (step 3), counter transactions (step 4), customer rules (step 5), staff rules (step 6), config + explanations (step 7), extra rules (step 7b; knife rule built but off: CPU cost).
+**Test suite**: 342 passed (`python -m pytest tests/ -v`, dev laptop, CPU, Python 3.13, 2026-12-02, branch `feat/pharmacy-rules`)
+**In progress (branch `feat/pharmacy-rules`)**: pharmacy layout rules, TECHNICAL_DECISIONS §25. Done: zone types (step 2), staff/customer roles (step 3), counter transactions (step 4), customer rules (step 5), staff rules (step 6), config + explanations (step 7), extra rules (step 7b; knife rule built but off: CPU cost), tests + measurements (step 8).
 
 > Every item below is marked by how it was verified. "Unverified" means it was not executed.
 > The previous version of this file contained claims that the audit found false. See `docs/AUDIT_2026-11-19.md`.

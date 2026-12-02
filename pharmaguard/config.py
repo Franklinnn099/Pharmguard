@@ -396,10 +396,19 @@ class SceneConfig(BaseModel):
     tamper_settle_sec: float = Field(default=10.0, ge=0.0,
         description="After start-up and after zones are saved, tampering checks pause this long, then the current "
                     "view becomes the reference (owner decision 11: redrawing zones must not alarm).")
+    tamper_adapt_sec: float = Field(default=30.0, gt=0.0,
+        description="The reference view slowly follows the scene (about this memory) while it looks normal, so "
+                    "people coming and going and slow light changes are not 'tampering'.")
     dark_mean: float = Field(default=25.0, ge=0.0, le=255.0, description="Average brightness (0-255) below this = dark.")
     covered_std: float = Field(default=8.0, ge=0.0, description="Brightness spread below this = lens covered (no detail).")
     blur_ratio: float = Field(default=0.25, gt=0.0, lt=1.0,
-        description="Sharpness below this fraction of the reference view's = blurred / smeared.")
+        description="A grid cell 'lost its detail' when its sharpness falls below this fraction of the reference's.")
+    blur_cells_frac: float = Field(default=0.80, gt=0.0, le=1.0,
+        description="Blurred = at least this fraction of the comparable cells lost their detail. A smeared lens "
+                    "blurs everything; a person walking out of view changes only the cells where they were.")
+    blur_cell_mean_tol: float = Field(default=6.0, ge=0.0,
+        description="Cells whose brightness changed by more than this (0-255) are skipped for the blur test: "
+                    "someone came or went there, so sharpness is not comparable.")
     move_shift_frac: float = Field(default=0.08, gt=0.0, lt=1.0,
         description="The whole picture shifted by more than this fraction of its width since the reference = moved.")
     move_min_response: float = Field(default=0.30, ge=0.0, le=1.0,

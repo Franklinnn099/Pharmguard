@@ -310,3 +310,15 @@ def test_pipeline_reports_a_covered_camera():
 def test_object_detector_runs_only_as_often_as_the_rules_need(zones, scene, lo, hi):
     _pipeline(zones, [BASE] * 100, **scene)
     assert lo <= _CountObjects.calls <= hi
+
+
+def test_person_leaving_a_plain_scene_is_not_a_blurred_lens():
+    """Phone e2e finding: a plain wall whose only detail is a person; when they walk out the view must not count as
+    'less sharp'. The reference follows the scene slowly, so the person is never all of its detail."""
+    wall = np.full((H, W, 3), 70, np.uint8)
+    cv2.rectangle(wall, (96, 48), (544, 264), (90, 110, 130), -1)
+    person = wall.copy()
+    for x in range(200, 440, 12):
+        cv2.line(person, (x, 60), (x + 40, 460), (230, 230, 230), 3)     # lots of sharp edges
+    assert watch([(25.0, person), (10.0, wall)]) == []
+    assert len(watch([(25.0, person), (10.0, cv2.GaussianBlur(person, (41, 41), 0))])) == 1   # a real smear still is

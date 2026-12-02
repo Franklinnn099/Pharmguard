@@ -869,3 +869,19 @@ section `scene:`); area and customer rules in `pharmacy.py`. Camera-wide rules a
   horizontal for 10 s (decision 12).
 - Object detector schedule: around hand activity every 0.3 s (as before); otherwise every 2 s only while a staff area
   is drawn (+~5 ms per frame), every 0.4 s only if the knife rule is on; never otherwise.
+
+**Step 8: tests and measurements.** Every rule has scripted fire / no-fire tests (`tests/test_pharmacy_*.py`, 342 in
+the suite). `tests/test_pharmacy_day.py`: a normal stretch of a day with every zone type and every default rule on
+(staff serving, a customer who browses, buys and leaves, one who browses and leaves without buying) raises **nothing**
+at 5, 9 and 15 fps; the same day plus one staged drawer-to-bag raises only that and what is also true (drawer with no
+customer, bag in staff area). **Measured** (real pose model, laptop CPU, `bus.jpg` 640x480, 120 frames): shelf-only
+zones p50 78 ms / p95 123 ms, rules 1.7 ms; full pharmacy layout p50 67 ms / p95 120 ms, rules 2.7 ms, object scans
+3.1 ms per frame on average (2 s bag timer) - about 13-15 frames/s compute, within the 9 fps requirement.
+**Live phone path** (`tools/e2e_scripted_phone.py`): browse silent, conceal REVIEW 3.2 s -> ALARM 5.8 s, clip saved:
+PASS. Its first run found a false "blurred lens" alarm: the reference view was a snapshot of a plain wall with a person,
+so the person leaving looked like lost sharpness. Fixed: the reference follows the scene slowly (`tamper_adapt_sec`,
+30 s) and blur is judged per grid cell, only where brightness did not change (`blur_cells_frac` 0.8 of comparable cells
+must lose detail; a smeared lens blurs all of them).
+**Found, not changed (owner: keep grab-and-conceal as it is):** the concealment rule treats any bag overlapping a
+person as theirs, so another customer's bag passing right over someone's hand within 3 s of their shelf contact counts
+as "hand to bag".

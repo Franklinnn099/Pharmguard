@@ -5,11 +5,15 @@ Each rule fires at its configured level ("off" / "REVIEW" / "ALARM") through the
 engine, with a plain-English reason, once per episode (again only after the condition clears, at most every
 ``rearm_sec``). Wording is for staff review / attention, never theft or intent.
 
-Tampering compares a small grey copy of the frame (160x120) with a reference view taken ``tamper_settle_sec`` after
-start-up and after zones are saved:
+Tampering compares a small grey copy of the frame (160x120) with a reference view: started ``tamper_settle_sec``
+after start-up and after zones are saved, then slowly updated (``tamper_adapt_sec``) while the view looks normal, so
+people who come and go blur out of it (found on the phone e2e run: with a snapshot reference of a plain wall, a person
+walking out of view dropped the sharpness enough to look like a smeared lens).
   * dark      - average brightness under ``dark_mean``
   * covered   - almost no detail (brightness spread under ``covered_std``)
-  * blurred   - sharpness under ``blur_ratio`` x the reference sharpness
+  * blurred   - in the grid cells whose brightness is unchanged (nobody moved there), at least ``blur_cells_frac`` lost
+                their detail (sharpness under ``blur_ratio`` x the reference). A smeared lens blurs every cell but
+                keeps each cell's brightness; a person walking out changes brightness only where they were.
   * moved     - the picture shifted by more than ``move_shift_frac`` of its width, or no longer resembles the
                 reference (similarity under ``move_min_corr``)
 After hours uses this PC's wall clock (``opening_hours``); it does not apply to recorded video.
@@ -48,7 +52,6 @@ class SceneMonitor:
         self._tamper_kind = ""
         self._tamper_checked: Optional[float] = None
         self._ref: Optional[np.ndarray] = None
-        self._ref_sharp = 0.0
         self._paused_until: Optional[float] = None
         self._knife_seen: Deque[float] = deque()
         self._knife_scan: Optional[float] = None
@@ -97,11 +100,13 @@ class SceneMonitor:
             return events
         grey = cv2.cvtColor(cv2.resize(frame_bgr, SMALL, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
         grey = grey.astype(np.float32)
-        sharp = float(cv2.Laplacian(grey, cv2.CV_32F).var())
         if self._ref is None:
-            self._ref, self._ref_sharp = grey, sharp
+            self._ref = grey
             return events
-        kind = self._tamper_problem(grey, sharp)
+        kind = self._tamper_problem(grey)
+        if kind is None:   # adapt only while the view looks normal, so a covered lens never becomes the reference
+            a = min(1.0, cfg.tamper_check_sec / cfg.tamper_adapt_sec)
+            self._ref = cv2.addWeighted(self._ref, 1.0 - a, grey, a, 0.0)
         if kind is not None:
             self._tamper_kind = kind
         if self._tamper.update(kind is not None, now, cfg.tamper_hold_sec) == "enter":
@@ -109,14 +114,29 @@ class SceneMonitor:
                        f"The camera picture has been {self._tamper_kind} for {cfg.tamper_hold_sec:.0f}s", events)
         return events
 
-    def _tamper_problem(self, grey: np.ndarray, sharp: float) -> Optional[str]:
+    def _blurred(self, grey: np.ndarray, cell: int = 20, min_detail: float = 20.0) -> bool:
+        cfg = self.config
+        lap_ref, lap_cur = cv2.Laplacian(self._ref, cv2.CV_32F), cv2.Laplacian(grey, cv2.CV_32F)
+        lost = []
+        for y in range(0, SMALL[1], cell):
+            for x in range(0, SMALL[0], cell):
+                r, c = self._ref[y:y + cell, x:x + cell], grey[y:y + cell, x:x + cell]
+                if abs(float(r.mean()) - float(c.mean())) > cfg.blur_cell_mean_tol:
+                    continue                           # content changed here (someone came or went): not comparable
+                detail = float(lap_ref[y:y + cell, x:x + cell].var())
+                if detail < min_detail:
+                    continue                           # plain wall: nothing to lose
+                lost.append(float(lap_cur[y:y + cell, x:x + cell].var()) < cfg.blur_ratio * detail)
+        return len(lost) >= 4 and sum(lost) >= cfg.blur_cells_frac * len(lost)
+
+    def _tamper_problem(self, grey: np.ndarray) -> Optional[str]:
         cfg = self.config
         mean, std = float(grey.mean()), float(grey.std())
         if mean < cfg.dark_mean:
             return "dark (lens covered or lights off)"
         if std < cfg.covered_std:
             return "almost blank (lens covered)"
-        if self._ref_sharp > 30.0 and sharp < cfg.blur_ratio * self._ref_sharp:
+        if self._blurred(grey):
             return "much less sharp than when it was set up (lens smeared or out of focus)"
         win = cv2.createHanningWindow(SMALL, cv2.CV_32F)
         (dx, dy), response = cv2.phaseCorrelate(self._ref, grey, win)
