@@ -915,3 +915,28 @@ defaulted to No). Cost on the laptop CPU: ~1 s per scan, people tracking roughly
 phone pipeline (`pipeline.object_scan_on`; off = no new scans, boxes cleared, scanner thread idles, CPU back to
 tracking). First switch-on loads the model when started with `start_demo.bat fast` (a few seconds). A phone already
 streaming keeps its upload width (640 px when started fast) until it reconnects. `/api/cameras` reports `objects_on`.
+
+## 26. Cross-Zone Reasoning: Per-Person Event History + Score (2026-12-02, owner request, IN PROGRESS)
+
+Owner decisions (2026-12-02): (1) keep the ByteTrack tracker and add a **ReID re-link layer** (BoT-SORT's ReID
+encoder, `yolo11n-cls.pt`, downloaded with permission): when a new ID appears within `score.relink_window_sec` of a
+lost one and appearance similarity >= `score.relink_min_similarity`, the new ID inherits the history. CPU cost only on
+lost/new IDs, not per frame. (2) Former instant ALARM rules (customer in staff area / drawer / cabinet, staff
+drawer/cabinet -> bag) become events worth the ALARM threshold, so they still alarm at once and appear in the history.
+Camera-wide rules (tampering, after hours, person on floor, no staff, crowded staff area, bag in staff area) stay as
+they are. Single camera only.
+
+**Done:** `pharmaguard/ledger.py` (`PersonLedger`): timestamped events per track, configurable points
+(`config.score.points`), browsing cap (2 < REVIEW 3 < ALARM 6, validated), REVIEW/ALARM raised once per visit when
+crossed, final verdict at exit (exit after an unpaid bag/pocket +3; an item counts as paid if a sale completed after
+the shelf contact it came from), history as the reason, `relink()`. `tests/test_ledger.py`: normal purchase OK,
+walk-out ALARM, mixed REVIEW, browsing cap, instant-rule alarm, once per visit, relink.
+
+**Remaining (next session):**
+1. Pipeline wiring: emit ledger events from behavior.py (shelf contact, item returned, pocket/bag transfer),
+   pharmacy.py (handover, transaction completed, zone entered/left, exit, the former instant rules) and from track
+   loss (leaving view = exit after `lost_track_seconds` unless re-linked). Ledger verdicts go to AlertManager with the
+   history lines as reasons; the old behaviour REVIEW/ALERT latch and per-rule alerts are switched off for these events.
+2. ReID re-link: crop embedding with the yolo11n-cls backbone on track lost / track new, cosine similarity, window.
+3. Update tests that expect the old per-rule alerts (`test_behavior.py`, `test_pharmacy_*.py`), add pipeline-level
+   OK / ALARM / REVIEW scenarios, demo_shelf.yaml `score:` section, dashboard history display, measurements.

@@ -569,6 +569,41 @@ class DisplayConfig(BaseModel):
     hud_bg_color: List[int] = Field(default_factory=lambda: [20, 24, 30])  # Dark slate
 
 
+class PersonScoreConfig(BaseModel):
+    """Per-person event history and score (cross-zone reasoning, pharmaguard/ledger.py). Each event in a person's
+    visit adds or subtracts points; the verdict (OK / REVIEW / ALARM) is decided when the score crosses a threshold
+    or when the person exits. Alerts show the person's event history as the reason. NOT YET WIRED into the
+    pipeline (2026-12-02): see TECHNICAL_DECISIONS §26 for the remaining steps."""
+    review_threshold: float = Field(default=3.0, gt=0, description="Score at which the person is shown for review.")
+    alarm_threshold: float = Field(default=6.0, gt=0, description="Score at which the alarm sounds.")
+    browsing_cap: float = Field(default=2.0, ge=0,
+        description="Shelf contacts alone add at most this much. Must stay below review_threshold (CLAUDE.md 4.5).")
+    points: Dict[str, float] = Field(default_factory=lambda: {
+        "zone_entered": 0.0, "zone_left": 0.0,
+        "shelf_contact": 1.0,              # browsing: capped by browsing_cap
+        "item_returned": -1.0,             # hand went back to the shelf after taking something
+        "hand_to_pocket": 2.0,             # shelf -> pocket
+        "hand_to_bag": 3.0,                # shelf -> bag near the shelf
+        "handover": 0.0,                   # hands met over the counter (a sale starting)
+        "transaction_completed": -4.0,     # handover + cash drawer step finished
+        "exit": 0.0,                       # leaving decides the verdict
+        "exit_after_concealment_unpaid": 3.0,
+        # former instant ALARM rules: worth the alarm threshold on their own, so they still alarm at once
+        "customer_in_staff_area": 6.0, "customer_hand_in_drawer": 6.0, "customer_hand_in_cabinet": 6.0,
+        "staff_drawer_to_bag": 6.0, "staff_cabinet_to_bag": 6.0,
+    }, description="Points per event kind (negative = reassuring). Unknown kinds count 0.")
+    relink_window_sec: float = Field(default=20.0, ge=0,
+        description="A new ID may inherit a lost person's history if it appears within this many seconds.")
+    relink_min_similarity: float = Field(default=0.80, ge=0, le=1,
+        description="Minimum appearance (ReID) similarity for a new ID to inherit a lost person's history.")
+
+    @model_validator(mode="after")
+    def _check(self) -> "PersonScoreConfig":
+        if not self.browsing_cap < self.review_threshold < self.alarm_threshold:
+            raise ValueError("need browsing_cap < review_threshold < alarm_threshold")
+        return self
+
+
 class PharmaGuardConfig(BaseModel):
     """Root configuration for PharmaGuard application."""
     app_name: str = "PharmaGuard Pharmacy Security Monitor"
@@ -581,6 +616,7 @@ class PharmaGuardConfig(BaseModel):
     behavior: BehaviorConfig = Field(default_factory=BehaviorConfig)
     pharmacy: PharmacyConfig = Field(default_factory=PharmacyConfig)
     scene: SceneConfig = Field(default_factory=SceneConfig)
+    score: PersonScoreConfig = Field(default_factory=PersonScoreConfig)
     alert: AlertConfig = Field(default_factory=AlertConfig)
     display: DisplayConfig = Field(default_factory=DisplayConfig)
     stream: StreamConfig = Field(default_factory=StreamConfig)

@@ -19,6 +19,7 @@ facing a **mock shelf**. Colab is GPU evidence only (TECHNICAL_DECISIONS §22). 
 | Real HTTP frame round trip (upload → pipeline → JPEG → download) | `tests/test_stream_pipeline.py::test_live_server_http_round_trip_returns_annotated_jpeg` + `tools/e2e_benchmark.py` against a local server |
 | Redesigned monitoring screens (`/monitor`, Phone cameras tab, Live monitor) | Viewed in Chrome against a mock camera API (alarm + review + slow camera states) and a live dashboard, 2026-12-02; 347 tests pass. Not yet seen with a real phone feed |
 | Dashboard object-scan switch (all phone cameras, no restart) | `test_dashboard_switch_turns_object_scan_on_and_off_live` (stub model) + clicked in Chrome against a mock camera API, 2026-12-02. Not yet tried with the real YOLOE model on the phone feed |
+| Per-person event history + score (ledger only, NOT wired into the pipeline yet) | `tests/test_ledger.py` (10 tests incl. normal purchase OK, walk-out ALARM, mixed REVIEW, relink), 2026-12-02. Remaining steps: TECHNICAL_DECISIONS §26 |
 | Person detection on real imagery | Sample photo: ≥2 people detected and tracked (`test_pipeline_on_real_people_image_downscaled`) |
 | Server-side downscale of HD frames to 640 wide | Unit tests (RGB/RGBA/grey 1280x720 → 640x360) |
 | End-to-end FPS/latency telemetry and NO SIGNAL detection | Deterministic fake-clock tests; displayed on dashboard |
