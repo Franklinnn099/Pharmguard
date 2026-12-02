@@ -5,8 +5,22 @@ cd /d "%~dp0"
 chcp 65001 >nul
 set PYTHONIOENCODING=utf-8
 
+rem Optional "every object" scan (YOLOE, display only - alerts unchanged). Slower: ~1 s per scan, people tracking
+rem roughly halves. Ask (default No after 8 s), or pass "objects" to skip the question: start_demo.bat objects
+if /i "%~1"=="objects" set PG_ITEMS=1
+if not defined PG_ITEMS (
+  choice /c NY /t 8 /d N /m "Show EVERY object (bottles, boxes, phones...)? Slower. N = fast"
+  if errorlevel 2 (set PG_ITEMS=1) else (set PG_ITEMS=0)
+)
+if "%PG_ITEMS%"=="1" (
+  if not defined PG_ITEMS_IMGSZ set PG_ITEMS_IMGSZ=960
+  if not defined PG_ITEMS_SHOW set PG_ITEMS_SHOW=all
+  echo Every-object scan: ON ^(slower^)
+) else (
+  echo Every-object scan: off ^(fastest^)
+)
+
 rem Fastest CPU settings (these are also the code defaults; set here so they never drift).
-if not defined PG_ITEMS set PG_ITEMS=0
 set PG_MAX_IN_FLIGHT=1
 set PG_CAM=phone1
 
