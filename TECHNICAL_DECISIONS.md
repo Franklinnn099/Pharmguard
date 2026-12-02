@@ -910,3 +910,8 @@ alerts listed first, latency / IDs / event timeline folded into "Diagnostics".
 **2026-12-02: every-object scan ON by default in `start_demo.bat`** (owner's decision, replacing the 8 s question that
 defaulted to No). Cost on the laptop CPU: ~1 s per scan, people tracking roughly halved (measured 2026-11-27).
 `start_demo.bat fast` turns it off. Display only: alerts are unchanged.
+**Object scan switch on the dashboard (2026-12-02).** Phone cameras tab button "Object scan: ON/OFF" ->
+`POST /api/objects {"on": bool}` on the camera server -> `bridge.set_object_scan()`: pauses/resumes the scan on every
+phone pipeline (`pipeline.object_scan_on`; off = no new scans, boxes cleared, scanner thread idles, CPU back to
+tracking). First switch-on loads the model when started with `start_demo.bat fast` (a few seconds). A phone already
+streaming keeps its upload width (640 px when started fast) until it reconnects. `/api/cameras` reports `objects_on`.

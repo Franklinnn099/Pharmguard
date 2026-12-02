@@ -165,6 +165,7 @@ class PharmaGuardBridge:
         self._shared_detector = None
         self._shared_objects = None
         self._shared_items = None
+        self.objects_on = False
         self.items_model = "off"
         self.items_show = "off"
         self.send_width = 640
@@ -217,19 +218,38 @@ class PharmaGuardBridge:
                 model_name=oc.model_name, confidence_threshold=oc.confidence_threshold,
                 target_classes=oc.target_classes, device=cfg.detector.device,
                 imgsz=cfg.detector.imgsz, half_precision=cfg.detector.half_precision)))
+        self.objects_on = cfg.items.enabled
         if cfg.items.enabled:
-            from pharmaguard.detector import make_item_detector
-            logger.info("Loading object scan model %s (imgsz %d) ...", cfg.items.model_name, cfg.items.imgsz)
-            self._shared_items = _LockedDetector(make_item_detector(
-                cfg.items, device=cfg.detector.device, half_precision=cfg.detector.half_precision))
-            self.items_model = f"{Path(cfg.items.model_name).name} @{cfg.items.imgsz}"
-            # The phone uploads frames at least as wide as the scan resolution, or small objects lose their pixels.
-            self.send_width = max(640, cfg.items.imgsz)
-            self.items_show = cfg.items.show
+            self._load_item_model(cfg)
         info = self._shared_detector.get_model_info()
         self.model_name = f"{Path(str(info.get('model_name'))).name} on {info.get('device')}"
         if not info.get("has_keypoints"):
             logger.warning("Detector has no pose keypoints: hand/shelf/bag behaviour analysis is disabled.")
+
+    def _load_item_model(self, cfg) -> None:
+        from pharmaguard.detector import make_item_detector
+        logger.info("Loading object scan model %s (imgsz %d) ...", cfg.items.model_name, cfg.items.imgsz)
+        self._shared_items = _LockedDetector(make_item_detector(
+            cfg.items, device=cfg.detector.device, half_precision=cfg.detector.half_precision))
+        self.items_model = f"{Path(cfg.items.model_name).name} @{cfg.items.imgsz}"
+        # The phone uploads frames at least as wide as the scan resolution, or small objects lose their pixels.
+        # (Read when a phone connects: a phone already streaming keeps its width until it reconnects.)
+        self.send_width = max(640, cfg.items.imgsz)
+        self.items_show = cfg.items.show
+
+    def set_object_scan(self, on: bool) -> None:
+        """Operator switch for the display-only object scan on every camera (dashboard button). Turning it on the
+        first time loads the model (a few seconds); turning it off stops new scans so the CPU goes to tracking."""
+        if self.mode != "pharmaguard":
+            return
+        with self._create_lock:
+            if on and self._shared_items is None:
+                self._load_item_model(self._make_config("_shared"))
+            self.objects_on = on
+            for p in self._pipelines.values():
+                if on and p.object_scanner is None:
+                    p.enable_object_scan(self._shared_items)
+                p.object_scan_on = on
 
     def pipeline_for(self, camera_id: str):
         """Get (or lazily create) the camera's own pipeline."""
@@ -242,10 +262,11 @@ class PharmaGuardBridge:
                 from pharmaguard.pipeline import PharmaGuardPipeline
                 cfg = self._make_config(camera_id)
                 cfg.objects.enabled = False          # don't load extra models per camera; shared ones injected below
-                items_on, cfg.items.enabled = cfg.items.enabled, False
+                cfg.items.enabled = False                # the shared scan model is injected below
                 p = PharmaGuardPipeline(config=cfg, detector=self._shared_detector)
-                if items_on and self._shared_items is not None:
+                if self._shared_items is not None:
                     p.enable_object_scan(self._shared_items)
+                    p.object_scan_on = self.objects_on
                 if self._shared_objects is not None:
                     p.config.objects.enabled = True
                     p.object_detector = self._shared_objects

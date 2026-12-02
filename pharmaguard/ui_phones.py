@@ -77,6 +77,28 @@ PHONE_CAMERAS_HEAD = """
     return '';
   };
 
+  // Object scan switch (all phone cameras). 'busy' keeps the poll from overwriting the label mid-switch.
+  let objBusy = false;
+  const objLabel = (btn, on) => {
+    btn.dataset.on = on ? '1' : '0';
+    btn.textContent = on ? 'Object scan: ON' : 'Object scan: OFF';
+    btn.title = on ? 'Showing every object (slower). Click to turn off and speed up people tracking.'
+                   : 'Only people and bags. Click to also show every object (slower).';
+  };
+  window.pgObjectScan = async (btn) => {
+    const root = document.getElementById('pg-phones'); if (!root || objBusy) return;
+    const want = btn.dataset.on !== '1';
+    objBusy = true; btn.disabled = true; btn.textContent = want ? 'Turning on… (loading model)' : 'Turning off…';
+    try {
+      const r = await fetch(serverOf(root) + '/api/objects' + keyOf(root), {method: 'POST',
+        headers: {'Content-Type': 'application/json'}, body: JSON.stringify({on: want})});
+      const j = await r.json(); objLabel(btn, !!j.objects_on);
+      if (!j.ok) btn.textContent += ' (failed: ' + (j.error || r.status) + ')';
+    } catch (e) { btn.textContent = 'Object scan: switch failed (server unreachable)'; }
+    objBusy = false; btn.disabled = false;
+  };
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('.pg-objbtn'); if (b) pgObjectScan(b); });
+
   async function poll() {
     const root = document.getElementById('pg-phones');
     if (!root) return;                         // tab not rendered yet
@@ -89,6 +111,8 @@ PHONE_CAMERAS_HEAD = """
         '<code>start_demo.bat</code>.';
       sirenStop(); return;
     }
+    const objBtn = root.querySelector('.pg-objbtn');
+    if (objBtn && !objBusy) objLabel(objBtn, !!j.objects_on);
     info.innerHTML = esc(j.detector) + ' · ' + esc(j.model) + ' · ' + j.cameras.length + ' camera(s) · ' +
       '<a target="_blank" href="' + esc(j.server) + '/monitor' + keyOf(root) + '">Full-screen monitor</a> · ' +
       '<a target="_blank" href="' + esc(j.server) + '/pair' + keyOf(root) + '">Pair a phone</a>';
@@ -160,6 +184,11 @@ PHONE_CAMERAS_HEAD = """
 #pg-phones .pg-ctl button.ack{background:#fff;color:#111;border-color:#fff}
 #pg-phones .pg-phone-meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;font-size:12px;color:var(--dim);border-top:1px solid var(--line)}
 #pg-phones .pg-phone-info{font-size:13px;color:var(--dim)}
+#pg-phones .pg-phone-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#pg-phones .pg-objbtn{font:700 13px inherit;font-family:inherit;letter-spacing:.04em;padding:8px 14px;border-radius:4px;cursor:pointer;
+  background:transparent;color:#e8e6e1;border:1px solid #3a3e45}
+#pg-phones .pg-objbtn[data-on="1"]{background:#3ddc84;color:#06140c;border-color:#3ddc84}
+#pg-phones .pg-objbtn:disabled{opacity:.6;cursor:wait}
 #pg-phones .pg-phone-empty{padding:24px 0;color:var(--dim)}
 #pg-phones .pg-badge{padding:1px 6px;border-radius:2px;font-weight:700}
 #pg-phones .pg-badge.rv{background:var(--review);color:#1a1200}
@@ -174,7 +203,9 @@ def phone_cameras_html(server_url: Optional[str] = None) -> str:
     attr = f' data-server="{escape(server_url.rstrip("/"))}"' if server_url else ""
     key = os.environ.get("PG_ACCESS_KEY", "").strip()   # camera server's key; the dashboard is behind its own login
     attr += f' data-key="{escape(key)}"' if key else ""
-    return (f'<div id="pg-phones"{attr}><div class="pg-phone-info">Connecting to the phone camera server…</div>'
+    return (f'<div id="pg-phones"{attr}><div class="pg-phone-bar"><button class="pg-objbtn" data-on="0">'
+            'Object scan: …</button>'
+            '<div class="pg-phone-info">Connecting to the phone camera server…</div></div>'
             '<div class="pg-phone-empty">No phone cameras yet. Start the camera server and scan its QR code '
             'with a phone.</div><div class="pg-phone-grid"></div></div>')
 

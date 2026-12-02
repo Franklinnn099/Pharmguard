@@ -387,7 +387,23 @@ async def api_cameras() -> JSONResponse:
             "view_url": f"/view/{cam}",
         })
     return JSONResponse({"detector": bridge.mode, "model": bridge.model_name, "server": base_url(),
+                         "objects_on": bridge.objects_on, "objects_model": bridge.items_model,
                          "cameras": out}, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/objects")
+async def api_objects(request: Request) -> JSONResponse:
+    """Dashboard switch for the display-only object scan on every camera: body {"on": true|false}."""
+    try:
+        on = bool((await request.json()).get("on"))
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": "body must be JSON {\"on\": true|false}"}, status_code=400)
+    try:
+        await run_in_threadpool(bridge.set_object_scan, on)   # first switch-on loads the model (seconds)
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Object scan switch failed")
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+    return JSONResponse({"ok": True, "objects_on": bridge.objects_on, "objects_model": bridge.items_model})
 
 
 async def _operator(request: Request) -> str:
@@ -502,7 +518,7 @@ def print_banner(cam: str = "phone1") -> None:
     print("\n" + "=" * 64)
     print(" PharmGuard camera server")
     print(f"   Detector:   {bridge.mode}  ({bridge.model_name})")
-    print(f"   Objects:    {bridge.items_model}  (display only; off by default, PG_ITEMS=1 turns it on)")
+    print(f"   Objects:    {bridge.items_model}  (display only; PG_ITEMS=1 at start, or the dashboard switch)")
     print(f"   In flight:  {MAX_IN_FLIGHT} frame(s) per phone (PG_MAX_IN_FLIGHT)")
     print(f"   LAN IP:     {lan_ip()}")
     print(f"   Phone URL:  {url}")

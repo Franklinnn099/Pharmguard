@@ -281,7 +281,7 @@ def test_dashboard_tab_passes_camera_server_key(monkeypatch):
     assert "data-key" not in phone_cameras_html(None)
     monkeypatch.setenv("PG_ACCESS_KEY", 'k"<1')
     assert 'data-key="k&quot;&lt;1"' in phone_cameras_html(None)   # escaped into the attribute
-    assert PHONE_CAMERAS_HEAD.count("keyOf(root)") == 6   # status poll, MJPEG <img>, ack/reset, monitor/pair/zones links
+    assert PHONE_CAMERAS_HEAD.count("keyOf(root)") == 7   # status poll, MJPEG <img>, ack/reset, object switch, monitor/pair/zones links
 
 
 # --------------------------------------------------------------------------- per-camera zone editor
@@ -463,6 +463,64 @@ def test_yoloe_detector_finds_named_objects_on_real_image():
     objs = postprocess(det.detect(img), img.shape[1], img.shape[0], cfg)
     assert objs and all(o.raw_name not in ("person", "man", "woman") for o in objs)
     assert all(0.0 <= v <= 1.0 for o in objs for v in o.box)
+
+
+def test_dashboard_switch_turns_object_scan_on_and_off_live(monkeypatch):
+    """POST /api/objects loads the scan model on first use, then pauses/resumes it on every camera without restart."""
+    import time as _time
+    from pharmaguard.config import PharmaGuardConfig
+    from pharmaguard.pipeline import PharmaGuardPipeline
+
+    class Stub:
+        def detect(self, frame):
+            h, w = frame.shape[:2]
+            return _result([[0.1 * w, 0.1 * h, 0.3 * w, 0.5 * h]], [0.8], ["bottle"])
+
+        def get_model_info(self):
+            return {"model_name": "stub"}
+
+    srv = _load_server(monkeypatch, "none")
+    bridge = srv.bridge
+    bridge.mode = "pharmaguard"
+    loads = []
+    monkeypatch.setattr(bridge, "_make_config", lambda cam: PharmaGuardConfig())
+    monkeypatch.setattr(bridge, "_load_item_model",
+                        lambda cfg: (loads.append(1), setattr(bridge, "_shared_items", Stub())))
+    cfg = PharmaGuardConfig()
+    cfg.recording.enabled = False
+    p = PharmaGuardPipeline(config=cfg)
+    bridge._pipelines["c"] = p
+    client = TestClient(srv.app)
+    frame = np.full((240, 320, 3), 90, np.uint8)
+
+    def items_after_scan():
+        deadline = _time.time() + 5
+        while _time.time() < deadline:
+            out = p.process_frame(frame)
+            if out.metadata["overlay"]["items"]:
+                return out.metadata["overlay"]["items"]
+            _time.sleep(0.05)
+        return []
+
+    assert client.get("/api/cameras").json()["objects_on"] is False
+    assert client.post("/api/objects", json={"on": True}).json()["objects_on"] is True
+    assert loads == [1] and items_after_scan()[0]["label"] == "bottle"
+    assert client.get("/api/cameras").json()["objects_on"] is True
+
+    assert client.post("/api/objects", json={"on": False}).json()["objects_on"] is False
+    assert p.process_frame(frame).metadata["overlay"]["items"] == []      # boxes gone at once
+    assert p.object_scanner.latest() == []                                 # nothing stale for the next switch-on
+
+    client.post("/api/objects", json={"on": True})
+    assert loads == [1] and items_after_scan()                             # model loaded only once
+    assert client.post("/api/objects", content=b"nope").status_code == 400
+    p.close()
+
+
+def test_dashboard_tab_has_object_scan_switch():
+    from pharmaguard.ui_phones import PHONE_CAMERAS_HEAD, phone_cameras_html
+    assert "/api/objects" in PHONE_CAMERAS_HEAD and "objects_on" in PHONE_CAMERAS_HEAD
+    assert 'class="pg-objbtn"' in phone_cameras_html(None)
 
 
 def test_laptop_demo_defaults_scan_off_one_in_flight(monkeypatch):

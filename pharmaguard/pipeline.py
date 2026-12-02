@@ -98,6 +98,7 @@ class PharmaGuardPipeline:
             ))
         # Display-only object scan ("every object"), on a background thread. Never passed to the behaviour engine.
         self.object_scanner: Optional[AsyncObjectScanner] = None
+        self.object_scan_on = True     # operator switch (dashboard); off = no new scans, no boxes, scanner idles
         self.items: List[ScannedObject] = []
         if self.config.items.enabled:
             self.enable_object_scan(make_item_detector(
@@ -228,10 +229,14 @@ class PharmaGuardPipeline:
 
         # 2c. Object scan for the operator display: hand the newest full-resolution frame to the background
         #     scanner and draw whatever it found most recently. Not used by behaviour or alerts.
-        if self.object_scanner is not None:
+        if self.object_scanner is not None and self.object_scan_on:
             src = input_rgb if input_rgb.ndim == 3 and input_rgb.shape[2] == 3 else frame_rgb
             self.object_scanner.submit(cv2.cvtColor(src, cv2.COLOR_RGB2BGR))
             self.items = self.object_scanner.latest()
+        elif self.items:
+            self.items = []
+            if self.object_scanner is not None:
+                self.object_scanner.clear()   # no stale boxes when switched back on
 
         # 3. Behavioural analysis: hand-shelf-bag/pocket sequences and suspicion scoring
         t_beh_start = time.perf_counter()
