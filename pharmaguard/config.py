@@ -200,7 +200,8 @@ class BehaviorConfig(BaseModel):
     """
     keypoint_min_conf: float = Field(default=0.35, ge=0.0, le=1.0)
     contact_debounce_sec: float = Field(default=0.3, ge=0.0,
-        description="A wrist must stay inside / outside a shelf zone this long for a contact to start / end.")
+        description="A wrist must stay OUTSIDE a shelf zone this long for a contact to end (to start one, see "
+                    "zone_tests.contact_min_sec).")
     carry_window_sec: float = Field(default=3.0, gt=0.0,
         description="After a hand leaves the shelf, reaching a pocket/bag within this window counts as a transfer.")
     pocket_hold_sec: float = Field(default=0.4, ge=0.0,
@@ -275,8 +276,8 @@ class PharmacyConfig(BaseModel):
                     "of their track; everyone else is a customer.")
     # --- Transactions (never raise alerts)
     wrist_debounce_sec: float = Field(default=0.3, ge=0.0,
-        description="A wrist must stay inside / outside the cash drawer or counter this long to count as in / out "
-                    "(filters a hand flicking past).")
+        description="A wrist must stay OUTSIDE the cash drawer / cabinet this long to count as out, and on the counter "
+                    "this long for the change step (going IN to the drawer / cabinet: zone_tests.contact_min_sec).")
     handover_max_dist: float = Field(default=0.06, gt=0.0, le=1.0,
         description="HANDOVER: a customer wrist and a staff wrist this close, as a fraction of the frame WIDTH "
                     "(0.06 = 38 px at 640 wide), with the meeting point over the counter. A fraction, not pixels, "
@@ -305,7 +306,6 @@ class PharmacyConfig(BaseModel):
         description="True: 'exit without paying' needs a shelf -> bag/pocket movement first. False: ANY shelf contact "
                     "counts - this flags every customer who browses and buys nothing, so keep True unless staged "
                     "footage shows it is needed.")
-    exit_enter_sec: float = Field(default=0.5, ge=0.0, description="Time in the exit zone before it counts.")
     customer_in_staff_area: RuleLevel = Field(default="ALARM",
         description="A customer (seen on the shop floor first) is in the staff area.")
     customer_staff_area_sec: float = Field(default=1.0, ge=0.0,
@@ -582,6 +582,12 @@ class ZoneTestConfig(BaseModel):
         description="A wrist counts for a contact zone only at or above this keypoint confidence.")
     foot_keypoint_min_conf: float = Field(default=0.35, ge=0.0, le=1.0,
         description="Ankles at or above this confidence give the foot point; otherwise the box bottom-centre.")
+    contact_min_sec: float = Field(default=0.5, ge=0.0,
+        description="A wrist must stay inside a contact zone (shelf, cash drawer, cabinet) this long to count as "
+                    "contact. A hand flicking past a shelf is not a contact.")
+    presence_min_sec: float = Field(default=1.0, ge=0.0,
+        description="The foot point must stay inside a presence zone (counter, exit) this long to count as being "
+                    "there; also how long before 'zone entered / left' goes into the visit history.")
 
 
 class PersonScoreConfig(BaseModel):
@@ -615,8 +621,6 @@ class PersonScoreConfig(BaseModel):
         description="A new ID may inherit a lost person's history if it appears within this many seconds after "
                     "the tracker drops them. The verdict for someone who leaves view is decided when the tracker "
                     "drops them (the clip still shows them); the visit stays open this long for a re-link.")
-    zone_hold_sec: float = Field(default=0.5, ge=0,
-        description="A person must be in (or out of) a zone this long before 'zone entered/left' is recorded.")
     reid_model: str = Field(default="yolo11n-cls.pt",
         description="Appearance model for the re-link (BoT-SORT's ReID encoder). Missing file = clothing-colour "
                     "histogram instead.")

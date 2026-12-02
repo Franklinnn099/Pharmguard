@@ -988,3 +988,13 @@ Scoring and verdicts (§26) are unchanged; only how zone events are produced. Bu
   their own events (shelf contact, drawer, rules).
 - Tests: `tests/test_zone_tests.py` (zone kinds, whole-frame shelf + hands at sides = no contact, low-confidence wrist
   = no contact, foot point from ankles / box bottom, counter by foot point not box, history has presence zones only).
+
+**Step 2: debounce.** Going INTO a contact zone needs the wrist inside for `zone_tests.contact_min_sec` (0.5 s; was
+0.3 s for shelves, drawer and cabinet); coming out keeps the short `behavior.contact_debounce_sec` /
+`pharmacy.wrist_debounce_sec` (0.3 s). Presence needs the foot point inside for `zone_tests.presence_min_sec` (1 s):
+arriving at the counter (was 0.3 s), the exit (`pharmacy.exit_enter_sec` 0.5 s, removed) and the visit history's zone
+entered / left (`score.zone_hold_sec` 0.5 s, removed). Not changed: the staff ROLE still uses the raw staff-area test
+(a held one would make every staff member start as "outside" for 1 s and become a customer for life); the
+customer-in-staff-area rule already needs 1 s. The handover and change steps stay wrist gestures over the counter: they
+are about where hands meet, not whether someone is at the counter. Tests: 1 s reach = contact, 0.3 s flick = none (5,
+9, 15 fps), configurable contact time, drawer flick vs held, exit 0.5 s = no exit / 1.5 s = exit.

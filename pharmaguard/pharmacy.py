@@ -212,6 +212,10 @@ class PharmacyRules:
         return [(z.name, np.array([[p[0] * w, p[1] * h] for p in z.polygon_normalized], np.float32))
                 for z in self.zones if z.zone_type == zone_type]
 
+    def _contact_sec(self, held: Held) -> float:
+        """Contact zones (drawer, cabinet): zone_tests.contact_min_sec to go in, wrist_debounce_sec to come out."""
+        return self.config.wrist_debounce_sec if held.on else self.zone_tests.contact_min_sec
+
     @staticmethod
     def _in_area(foot: Point, polys: Sequence[Tuple[str, np.ndarray]]) -> Optional[str]:
         """Presence zones (staff area, counter, exit) are tested with the person's foot point only."""
@@ -257,7 +261,7 @@ class PharmacyRules:
             wrists[tid] = [h.point for h in (view.hands if view else []) if h.point is not None]
             if tr.role == ROLE_CUSTOMER:
                 at = counter_polys and self._in_area(foot, counter_polys) is not None
-                tr.at_counter.update(bool(at), now, cfg.counter_leave_sec if tr.at_counter.on else cfg.wrist_debounce_sec)
+                tr.at_counter.update(bool(at), now, cfg.counter_leave_sec if tr.at_counter.on else self.zone_tests.presence_min_sec)
                 obs = view.observation if view else None
                 self._customer_rules(tid, tr, foot, wrists[tid], obs, in_staff_area[tid],
                                      staff_polys, drawer_polys, cabinet_polys, exit_polys, now, events)
@@ -271,7 +275,7 @@ class PharmacyRules:
         for sid in (t for t in wrists if self.tracks[t].role == ROLE_STAFF):
             st = self.tracks[sid]
             in_drawer = self._point_in_any(wrists[sid], drawer_polys)
-            edge = st.hand_in_drawer.update(in_drawer is not None, now, cfg.wrist_debounce_sec)
+            edge = st.hand_in_drawer.update(in_drawer is not None, now, self._contact_sec(st.hand_in_drawer))
             if edge == "enter":
                 st.drawer_in_sale = self.transaction_stage(sid) in SALE_STAGES
                 self._on_drawer(sid, in_drawer, now, events)
@@ -319,7 +323,7 @@ class PharmacyRules:
         torso = getattr(obs, "torso_box", None)
         reach = [p for p in wrists if torso is None or not (torso[0] <= p[0] <= torso[2] and torso[1] <= p[1] <= torso[3])]
         cabinet = self._point_in_any(reach, cabinet_polys)
-        edge = st.hand_in_cabinet_staff.update(cabinet is not None, now, cfg.wrist_debounce_sec)
+        edge = st.hand_in_cabinet_staff.update(cabinet is not None, now, self._contact_sec(st.hand_in_cabinet_staff))
         if edge == "enter":
             st.cabinet_name = cabinet
         elif edge == "exit":
@@ -447,7 +451,7 @@ class PharmacyRules:
                         exit_polys, now, events) -> None:
         cfg = self.config
         exit_zone = self._in_area(foot, exit_polys) if exit_polys else None
-        if tr.in_exit.update(exit_zone is not None, now, cfg.exit_enter_sec) == "enter":
+        if tr.in_exit.update(exit_zone is not None, now, self.zone_tests.presence_min_sec) == "enter":
             self._check_exit(tid, tr, exit_zone, now, events)
 
         if tr.in_staff_area_as_customer.update(in_staff_area, now, cfg.customer_staff_area_sec) == "enter":
@@ -457,7 +461,8 @@ class PharmacyRules:
                        f"{cfg.customer_staff_area_sec:.0f}s or more", events)
 
         drawer = self._point_in_any(wrists, drawer_polys)
-        if tr.hand_in_drawer_as_customer.update(drawer is not None, now, cfg.wrist_debounce_sec) == "enter":
+        if tr.hand_in_drawer_as_customer.update(drawer is not None, now,
+                                                 self._contact_sec(tr.hand_in_drawer_as_customer)) == "enter":
             self._fire(tid, tr, E.CUSTOMER_HAND_IN_DRAWER, cfg.customer_hand_in_drawer, drawer, now,
                        f"Customer #{tid} hand went into the cash drawer ({drawer})", events)
 
@@ -465,7 +470,7 @@ class PharmacyRules:
         torso = getattr(obs, "torso_box", None)
         reach = [p for p in wrists if torso is None or not (torso[0] <= p[0] <= torso[2] and torso[1] <= p[1] <= torso[3])]
         cabinet = self._point_in_any(reach, cabinet_polys)
-        if tr.hand_in_cabinet.update(cabinet is not None, now, cfg.wrist_debounce_sec) == "enter":
+        if tr.hand_in_cabinet.update(cabinet is not None, now, self._contact_sec(tr.hand_in_cabinet)) == "enter":
             self._fire(tid, tr, E.CUSTOMER_HAND_IN_CABINET, cfg.customer_hand_in_cabinet, cabinet, now,
                        f"Customer #{tid} hand went into the controlled cabinet ({cabinet})", events)
 

@@ -43,8 +43,8 @@ pharmacy:
   staff_after_sec: 3.0
 
   # --- Transactions (information only - never an alert)
-  # A wrist must stay inside / outside the cash drawer or counter this long to count as in / out (filters a hand
-  # flicking past).
+  # A wrist must stay OUTSIDE the cash drawer / cabinet this long to count as out, and on the counter this long for
+  # the change step (going IN to the drawer / cabinet: zone_tests.contact_min_sec).
   wrist_debounce_sec: 0.3
   # HANDOVER: a customer wrist and a staff wrist this close, as a fraction of the frame WIDTH (0.06 = 38 px at 640
   # wide), with the meeting point over the counter. A fraction, not pixels, so it means the same at 640 and 960 px
@@ -75,8 +75,6 @@ pharmacy:
   # True: 'exit without paying' needs a shelf -> bag/pocket movement first. False: ANY shelf contact counts - this
   # flags every customer who browses and buys nothing, so keep True unless staged footage shows it is needed.
   exit_requires_concealment: true
-  # Time in the exit zone before it counts.
-  exit_enter_sec: 0.5
   # A customer (seen on the shop floor first) is in the staff area.
   customer_in_staff_area: ALARM
   # How long a customer must be in the staff area before the rule fires.
@@ -247,8 +245,6 @@ score:
   browsing_cap: 2.0
   # A new ID may inherit a lost person's history if it appears within this many seconds after the tracker drops them. The verdict for someone who leaves view is decided when the tracker drops them (the clip still shows them); the visit stays open this long for a re-link.
   relink_window_sec: 10.0
-  # A person must be in (or out of) a zone this long before 'zone entered/left' is recorded.
-  zone_hold_sec: 0.5
   # Appearance model for the re-link (BoT-SORT's ReID encoder). Missing file = clothing-colour histogram instead.
   reid_model: yolo11n-cls.pt
   # How often a visible person's appearance is re-measured (only people with a history; at most one person per frame). ReID costs ~33 ms per person on the laptop CPU.

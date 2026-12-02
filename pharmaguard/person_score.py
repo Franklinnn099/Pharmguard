@@ -4,7 +4,8 @@ Cross-zone reasoning: per-person event history and score, wired into the pipelin
 Each frame, ``PersonScoreEngine.update``
 1. turns the behaviour engine's and pharmacy rules' per-person events into history entries in the ``PersonLedger``
    (shelf contact, item returned, hand to pocket / bag, handover, drawer, transaction completed, the pharmacy rules);
-2. records zone entered / left for PRESENCE zones (counter, staff area, exit: foot point, held ``zone_hold_sec``);
+2. records zone entered / left for PRESENCE zones (counter, staff area, exit: foot point, held
+   ``zone_tests.presence_min_sec``);
    contact zones (shelf, drawer, cabinet) arrive as their own events (shelf contact, drawer, rules);
 3. decides exits: entering an ``exit`` zone = exit now; the tracker dropping a person = exit after
    ``relink_window_sec`` unless a new ID re-links to them first (ReID: appearance similarity);
@@ -193,7 +194,7 @@ class PersonScoreEngine:
 
     # ------------------------------------------------------------------ zones and exits
     def _zones(self, visible, w: int, h: int, now: float, out: List[BehaviorEvent]) -> None:
-        hold = self.config.zone_hold_sec
+        hold = self.zone_tests.presence_min_sec
         polys = [(z.name, z.zone_type, np.array([[p[0] * w, p[1] * h] for p in z.polygon_normalized], np.float32))
                  for z in self.zones if zone_kind(z.zone_type) == "presence"]
         for tid, person in visible.items():

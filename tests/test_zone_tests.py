@@ -78,3 +78,60 @@ def test_score_history_records_presence_zones_only():
     assert closed
     hist = s.engine.ledger.history(2)          # visit closed at the exit: nothing left open for #2
     assert hist == []
+
+
+# --------------------------------------------------------------------------- step 2: debounce
+REACH = (230.0, 110.0)                         # right wrist in Shelf_A, above the torso
+FPS = (5.0, 9.0, 15.0)
+
+
+@pytest.mark.parametrize("fps", FPS)
+def test_hand_reaching_into_shelf_for_1s_is_contact(fps):
+    s = run_scene([Actor(2, 170, [Seg(1.0), Seg(1.0, rw=REACH), Seg(1.0)])], [SHELF], fps=fps)
+    assert len(s.of(E.SHELF_CONTACT, 2)) == 1
+
+
+@pytest.mark.parametrize("fps", FPS)
+def test_hand_flicking_through_shelf_is_not_contact(fps):
+    s = run_scene([Actor(2, 170, [Seg(1.0), Seg(0.3, rw=REACH), Seg(1.0)])], [SHELF], fps=fps)
+    assert not s.of(E.SHELF_CONTACT)
+
+
+def test_contact_time_is_configurable():
+    from pharmaguard.behavior import PharmacyBehaviorAnalyzer
+    from pharmaguard.config import BehaviorConfig as BC
+    import pharmacy_scenarios as ps
+    real = ps.PharmacyBehaviorAnalyzer
+    ps.PharmacyBehaviorAnalyzer = lambda zones, cfg: real(zones, cfg, ZoneTestConfig(contact_min_sec=1.5))
+    try:
+        s = run_scene([Actor(2, 170, [Seg(1.0), Seg(1.0, rw=REACH), Seg(1.0)])], [SHELF])
+    finally:
+        ps.PharmacyBehaviorAnalyzer = real
+    assert not s.of(E.SHELF_CONTACT)
+
+
+@pytest.mark.parametrize("fps", FPS)
+def test_customer_hand_in_drawer_needs_the_contact_time(fps):
+    from pharmaguard.config import PharmacyConfig
+    drawer = zone("Till", "cash_drawer", 560, 300, 640, 380)   # actor at x 470: resting hands (x 425 / 515) outside
+    cfg = PharmacyConfig(customer_hand_in_drawer="ALARM")
+    flick = run_scene([Actor(2, 470, [Seg(1.0), Seg(0.3, rw=(600.0, 330.0)), Seg(1.0)])], [drawer], fps=fps,
+                      pharmacy=cfg)
+    held = run_scene([Actor(2, 470, [Seg(1.0), Seg(1.0, rw=(600.0, 330.0)), Seg(1.0)])], [drawer], fps=fps,
+                     pharmacy=cfg)
+    assert not flick.of(E.CUSTOMER_HAND_IN_DRAWER) and held.of(E.CUSTOMER_HAND_IN_DRAWER)
+
+
+@pytest.mark.parametrize("fps", FPS)
+def test_presence_needs_one_second(fps):
+    """Stepping into the exit zone for half a second is not an exit; staying 1.5 s is."""
+    from pharmaguard.config import PersonScoreConfig
+    exit_ = zone("Door", "exit", 0, 380, 120, 480)
+    brief = run_scene([Actor(2, 200, [Seg(1.0), Seg(0.01, to=60), Seg(0.5), Seg(0.01, to=200), Seg(2.0)])],
+                      [SHELF, exit_], fps=fps, score=PersonScoreConfig())
+    stay = run_scene([Actor(2, 200, [Seg(1.0), Seg(0.01, to=60), Seg(1.5), Seg(0.01, to=200), Seg(2.0)])],
+                     [SHELF, exit_], fps=fps, score=PersonScoreConfig())
+
+    def reached(s):
+        return [e for e in s.scored if e.event_type == E.INCIDENT_CLOSED and "reached Door" in e.description]
+    assert not reached(brief) and reached(stay)

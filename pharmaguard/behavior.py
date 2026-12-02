@@ -307,7 +307,7 @@ class PharmacyBehaviorAnalyzer:
             if zone is not None:
                 if hs.candidate_zone != zone:
                     hs.candidate_zone, hs.candidate_since = zone, now
-                if now - hs.candidate_since >= cfg.contact_debounce_sec:
+                if now - hs.candidate_since >= self.zone_tests.contact_min_sec:
                     hs.contact_zone, hs.outside_since = zone, None
                     hs.candidate_zone = hs.candidate_since = None
                     self._on_contact(st, tid, hand.side, zone, now, events)
