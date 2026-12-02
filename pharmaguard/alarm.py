@@ -191,7 +191,7 @@ def format_alarm_html(snap: AlarmSnapshot, volume: float = 0.25, elem_id: str = 
     attrs = ((f"id='{escape(elem_id)}' " if elem_id else "") + f"data-sounding='{1 if snap.sounding else 0}' data-seq='{snap.sound_seq}' "
              f"data-kind='{escape(snap.kind)}' data-state='{escape(snap.state)}' data-volume='{volume:.2f}'")
 
-    font = "font-family:Bahnschrift,'DIN Alternate','Arial Narrow',sans-serif;"
+    font = 'font-family:Bahnschrift,"DIN Alternate","Arial Narrow",sans-serif;'   # no ' : the style attr is '-quoted
 
     def box(bg: str, fg: str, inner: str, extra: str = "") -> str:
         return (f"<div {attrs} style='{font}background:{bg};color:{fg};border-radius:4px;"

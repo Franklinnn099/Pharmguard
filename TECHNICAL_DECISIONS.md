@@ -906,3 +906,7 @@ Video overlay decluttered (display only; detection, rules and thresholds unchang
 REVIEW/ALERT only when flagged (score number removed), zone tag is the zone name (+ "hand in" on contact), pocket boxes
 and "hips not visible" debug text removed, trails 1 px / last 12 points. Dashboard: full width, video column wider,
 alerts listed first, latency / IDs / event timeline folded into "Diagnostics".
+
+**2026-12-02: every-object scan ON by default in `start_demo.bat`** (owner's decision, replacing the 8 s question that
+defaulted to No). Cost on the laptop CPU: ~1 s per scan, people tracking roughly halved (measured 2026-11-27).
+`start_demo.bat fast` turns it off. Display only: alerts are unchanged.
