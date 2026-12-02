@@ -28,3 +28,93 @@ behavior:
 objects:
   enabled: true        # detect handbags/backpacks as concealment targets
   interval_sec: 0.3   # seconds between bag detections (time-based: same for webcam and phone)
+
+pharmacy:
+  # Pharmacy layout rules. They need typed zones (zone editor: Shelf, Counter, Staff area, Cash drawer,
+  # Controlled cabinet, Exit). All times are in seconds. Every alert is for STAFF REVIEW: it never establishes
+  # theft or intent. Each rule fires once per person (again after rule_rearm_sec).
+
+  # --- Where people are
+  # A person is 'in' an area zone (staff area, counter, exit) when at least this fraction of their box lies inside
+  # it. Draw the staff area over where staff bodies appear in the picture.
+  area_min_overlap: 0.4
+  # A person becomes STAFF after this long in the staff area, but only if they were never seen as a customer first
+  # (on the shop floor, at a shelf, at the exit). Staff keep the role for the life of their track; everyone else is
+  # a customer.
+  staff_after_sec: 3.0
+
+  # --- Transactions (information only - never an alert)
+  # A wrist must stay inside / outside the cash drawer or counter this long to count as in / out (filters a hand
+  # flicking past).
+  wrist_debounce_sec: 0.3
+  # HANDOVER: a customer wrist and a staff wrist this close, as a fraction of the frame WIDTH (0.06 = 38 px at 640
+  # wide), with the meeting point over the counter. A fraction, not pixels, so it means the same at 640 and 960 px
+  # uploads.
+  handover_max_dist: 0.06
+  # The two wrists must stay that close this long to count as a handover.
+  handover_hold_sec: 0.3
+  # PAYMENT: after a handover, the same staff member's wrist must reach the cash drawer within this time. Otherwise
+  # the transaction is abandoned (e.g. a card payment) and nobody is 'paid'.
+  payment_window_sec: 20.0
+  # CHANGE (optional): after payment, the staff wrist coming back to the counter within this time completes the
+  # transaction. If it does not, the transaction completes when this time runs out or the customer leaves the
+  # counter.
+  change_window_sec: 15.0
+  # A customer counts as having left the counter after being away from it this long (box jitter at the edge of the
+  # counter zone must not end a sale).
+  counter_leave_sec: 1.0
+
+  # --- Paid customers
+  # After a completed transaction, the customer may put items into a bag or pocket for this long without the grab-
+  # and-conceal rule firing - for items picked up BEFORE paying. A new shelf contact after paying re-arms the rule,
+  # so one payment does not cover everything taken later.
+  paid_grace_sec: 120.0
+
+  # --- Customer rules (level: off / REVIEW / ALARM)
+  # Customer enters an exit zone with no completed transaction after taking an item from a shelf to a bag or pocket.
+  exit_without_paying: REVIEW
+  # True: 'exit without paying' needs a shelf -> bag/pocket movement first. False: ANY shelf contact counts - this
+  # flags every customer who browses and buys nothing, so keep True unless staged footage shows it is needed.
+  exit_requires_concealment: true
+  # Time in the exit zone before it counts.
+  exit_enter_sec: 0.5
+  # A customer (seen on the shop floor first) is in the staff area.
+  customer_in_staff_area: ALARM
+  # How long a customer must be in the staff area before the rule fires.
+  customer_staff_area_sec: 1.0
+  # A customer's wrist enters the cash drawer.
+  customer_hand_in_drawer: ALARM
+  # A customer's wrist enters the controlled cabinet.
+  customer_hand_in_cabinet: ALARM
+  # A customer stays at the shelves for loiter_sec without visiting the counter.
+  loitering: REVIEW
+  # Time at the shelves (added up, reset by a counter visit) before 'loitering' fires. 5 minutes.
+  loiter_sec: 300.0
+
+  # --- Repeat firing
+  # The same rule can fire again for the same person after this long (staff are in view all day; a second drawer-to-
+  # bag hours later must still alarm). Within it, a rule fires once.
+  rule_rearm_sec: 120.0
+
+  # --- Staff rules (level: off / REVIEW / ALARM)
+  # After a staff hand leaves the cash drawer or controlled cabinet, reaching a bag or pocket within this time
+  # counts as drawer/cabinet -> bag/pocket.
+  staff_conceal_window_sec: 3.0
+  # Staff hand at the hip must stay this long, with the elbow visible and bent, to count as pocket. Stricter than
+  # for customers: the drawer is at hip height, so closing it looks like a reach for the pocket.
+  staff_pocket_hold_sec: 0.6
+  # Staff hand: cash drawer -> handbag/backpack within staff_conceal_window_sec, no sale in progress.
+  drawer_to_bag: ALARM
+  # Staff hand: cash drawer -> hip/pocket, no sale in progress. REVIEW by default: the least reliable rule (closing
+  # the drawer looks similar).
+  drawer_to_pocket: REVIEW
+  # Staff hand enters the cash drawer while no customer is at the counter.
+  drawer_without_customer: REVIEW
+  # Staff hand: controlled cabinet -> handbag/backpack within staff_conceal_window_sec.
+  cabinet_to_bag: ALARM
+  # Staff hand: controlled cabinet -> hip/pocket within staff_conceal_window_sec.
+  cabinet_to_pocket: ALARM
+  # Staff handed something to a customer and never went to the cash drawer (possible sweethearting). OFF by default:
+  # card and phone payments never touch the drawer, so it would flag every card sale. Turn on only where nearly all
+  # payments are cash.
+  handover_without_drawer: "off"

@@ -840,3 +840,11 @@ transfers are per person, not per hand.
 **Limits:** a staff bag placed exactly where a resting hand hangs counts as "hand already in the bag", so no new
 drawer-to-bag entry can happen - keep bags off the counter edge in view. Hips behind a counter are often hidden, which
 switches the pocket checks off (the overlay says "hips not visible").
+
+**Step 7: config and explanations.** `configs/demo_shelf.yaml` has a `pharmacy:` section with **every** pharmacy setting
+at its default, each with the same plain-English comment as its code description (a test checks the section matches
+`PharmacyConfig` field for field, with a comment above each, and that it loads to the defaults). Rule levels accept
+what people type in YAML: a bare `off` (which YAML reads as `false`), and `review` / `alarm` in any case. Every rule
+alert carries a neutral title ("STAFF HAND: CASH DRAWER TO BAG - ALARM: Till (person #1)") and a one-sentence reason
+("Staff #1 hand went from the cash drawer (Till) to a handbag/backpack 0.6s later, no transaction in progress"); a
+test rejects accusing words (theft, steal, shoplift, ...) in any alert title, reason or message.

@@ -4,7 +4,7 @@ Defines typed schemas for detector, tracker, zones, alerts, and display settings
 """
 
 from typing import List, Tuple, Optional, Dict, Any, Literal, get_args
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 import os
 import yaml
 
@@ -311,6 +311,19 @@ class PharmacyConfig(BaseModel):
         description="A customer stays at the shelves for loiter_sec without visiting the counter.")
     loiter_sec: float = Field(default=300.0, gt=0.0,
         description="Time at the shelves (added up, reset by a counter visit) before 'loitering' fires. 5 minutes.")
+    @field_validator("*", mode="before")
+    @classmethod
+    def _rule_level(cls, v: Any, info: Any) -> Any:
+        """YAML reads a bare `off` as false: accept it (and review / alarm in any case) for rule levels."""
+        if cls.model_fields[info.field_name].annotation is RuleLevel:
+            if v is False:
+                return "off"
+            if isinstance(v, str) and v.strip().upper() in ("REVIEW", "ALARM"):
+                return v.strip().upper()
+            if isinstance(v, str) and v.strip().lower() == "off":
+                return "off"
+        return v
+
     rule_rearm_sec: float = Field(default=120.0, gt=0.0,
         description="The same rule can fire again for the same person after this long (staff are in view all day; "
                     "a second drawer-to-bag hours later must still alarm). Within it, a rule fires once.")
