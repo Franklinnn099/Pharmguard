@@ -42,6 +42,12 @@ class BehaviorEventType(str, Enum):
     REPEATED_CONTACTS = "REPEATED_CONTACTS"
     LEFT_AFTER_CONCEALMENT = "LEFT_AFTER_CONCEALMENT"
     ITEM_NOT_RETURNED = "ITEM_NOT_RETURNED"        # hand went shelf -> pocket/bag and did not go back to the shelf
+    # Pharmacy transactions (pharmacy.py): information only, never alerts.
+    TRANSACTION_HANDOVER = "TRANSACTION_HANDOVER"
+    TRANSACTION_PAYMENT = "TRANSACTION_PAYMENT"
+    TRANSACTION_CHANGE = "TRANSACTION_CHANGE"
+    TRANSACTION_COMPLETED = "TRANSACTION_COMPLETED"
+    TRANSACTION_ABANDONED = "TRANSACTION_ABANDONED"   # handover, then no drawer step in time
     SUSPICION_REVIEW = "SUSPICION_REVIEW"          # WARNING: staff should review
     SUSPICION_ALERT = "SUSPICION_ALERT"            # ALERT: alarm
     INCIDENT_CLOSED = "INCIDENT_CLOSED"
@@ -121,6 +127,7 @@ class PersonView:
     hands: List[HandObservation]
     observation: Optional[PersonObservation]
     role: str = ""          # "staff" / "customer" / "staff?" from the pharmacy rules ("" = no roles in use)
+    transaction: str = ""   # "HANDOVER" / "PAYMENT" / "CHANGE" while a sale is in progress, "PAID" after
 
     @property
     def level_name(self) -> str:

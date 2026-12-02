@@ -69,6 +69,17 @@ class SecurityAnnotator:
         cv2.addWeighted(overlay, alpha, frame, 1 - alpha, 0, frame)
         return frame
 
+    def draw_transactions(self, frame: np.ndarray, transactions: List[Tuple[int, int, str]]) -> np.ndarray:
+        """Green 'TRANSACTION' strip while a sale is in progress (information only, never an alert)."""
+        if not transactions:
+            return frame
+        text = "TRANSACTION: " + "; ".join(f"customer #{c} / staff #{s} - {st}" for c, s, st in transactions)
+        size = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)[0]
+        y = frame.shape[0] - 12
+        cv2.rectangle(frame, (6, y - size[1] - 8), (14 + size[0], y + 6), (40, 110, 30), -1)
+        cv2.putText(frame, text, (10, y), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, lineType=cv2.LINE_AA)
+        return frame
+
     def draw_bags(self, frame: np.ndarray, bag_boxes: List[np.ndarray]) -> np.ndarray:
         if not self.config.show_boxes:
             return frame
@@ -151,6 +162,8 @@ class SecurityAnnotator:
                 tag = {1: " REVIEW", 2: " ALERT"}.get(level, "")
                 role = getattr(view, "role", "")
                 who = f"ID #{tid} {role}" if role else f"ID #{tid}"
+                txn = getattr(view, "transaction", "")
+                tag += f" | {txn}" if txn else ""
                 label_text = f"{who} | {score:.2f}{tag}" if view is not None else who
                 font, scale, thickness = cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1
                 t_size = cv2.getTextSize(label_text, font, scale, thickness)[0]

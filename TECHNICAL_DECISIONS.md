@@ -794,3 +794,17 @@ track; a new track only ever seen in the staff area, for under 3 s, is **pending
 everyone is a customer. The role is on the box label (laptop overlay `ID #3 staff | 0.00`, phone `person #3 · staff`).
 **Limit:** roles live with the track: a person the tracker loses for more than `lost_track_seconds` (2 s) comes back
 as a new track and is re-classified from where they are; a staff member who enters from the shop door is a customer.
+
+**Step 4: transactions** (`PharmacyRules`, one state machine per customer; INFO events only, never alerts).
+Customer at the counter (box in a `counter` zone) + a staff member in the staff area -> **HANDOVER** when a customer
+wrist and a staff wrist are within `handover_max_dist` (0.06 of the frame **width**, owner decision 1: a fraction, not
+pixels, so 640 and 960 px uploads behave the same) with the meeting point over the counter, held `handover_hold_sec`
+(0.3 s) -> **PAYMENT** when that staff member's wrist enters a `cash_drawer` within `payment_window_sec` (20 s) ->
+optional **CHANGE** when the staff wrist comes back to the counter within `change_window_sec` (15 s). The sale completes
+at CHANGE, at the end of the change window, or when the customer leaves the counter (`counter_leave_sec`, 1 s) after
+PAYMENT; the customer is then **paid**. A handover with no drawer step in time is **abandoned** (not paid). Wrist entry
+into drawer / counter is debounced `wrist_debounce_sec` (0.3 s). No torso exclusion for counter and drawer: the drawer
+sits at the staff member's own waist. The laptop view shows a green "TRANSACTION: customer #2 / staff #1 - PAYMENT"
+strip; box labels show the stage (and PAID after); the phone label too.
+**Limits:** pose cannot see money or goods, so a "handover" is two hands meeting over the counter; card payments
+never touch the drawer, so they end as abandoned (not paid) - there is no card-terminal zone.

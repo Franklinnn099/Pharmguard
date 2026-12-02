@@ -222,7 +222,7 @@ class PharmaGuardPipeline:
         t_beh_start = time.perf_counter()
         behavior_events = self.behavior_analyzer.analyze(
             tracking_result, frame_width=w, frame_height=h, timestamp=ts, bag_boxes=self.bag_boxes)
-        behavior_events += self.pharmacy.update(tracking_result, w, h, ts)
+        behavior_events += self.pharmacy.update(tracking_result, w, h, ts, analyzer=self.behavior_analyzer)
         t_beh_end = time.perf_counter()
         behavior_ms = (t_beh_end - t_beh_start) * 1000.0
 
@@ -257,6 +257,7 @@ class PharmaGuardPipeline:
         tele = self.telemetry.snapshot()
         self.fps = tele.delivered_fps
 
+        annotated_bgr = self.annotator.draw_transactions(annotated_bgr, self.pharmacy.transactions())
         annotated_bgr = self.annotator.draw_hud(
             frame=annotated_bgr,
             fps=self.fps,
@@ -323,6 +324,7 @@ class PharmaGuardPipeline:
         view = self.behavior_analyzer.person_view(tid)
         if view is not None:
             view.role = self.pharmacy.role_label(tid)
+            view.transaction = self.pharmacy.transaction_stage(tid)
         return view
 
     def _overlay_payload(self, tracking_result, zone_activity: Dict[str, Any], w: int, h: int) -> Dict[str, Any]:
@@ -343,6 +345,8 @@ class PharmaGuardPipeline:
             view = self.person_view(tid)
             if view is not None and view.role:
                 entry["role"] = view.role
+            if view is not None and view.transaction:
+                entry["transaction"] = view.transaction
             if view is not None and person.frames_lost == 0:
                 entry["level"], entry["score"] = int(view.level), float(view.score)
                 hands = []
@@ -369,6 +373,7 @@ class PharmaGuardPipeline:
                       for o in self.items],
             "items_show": self.config.items.show,
             "persons": persons,
+            "transactions": [{"customer": c, "staff": s, "stage": st} for c, s, st in self.pharmacy.transactions()],
             "alarm": alarm.state,
             "sound": {"sounding": bool(alarm.sounding), "seq": int(alarm.sound_seq), "kind": alarm.kind,
                       "volume": float(self.config.alarm.volume)},

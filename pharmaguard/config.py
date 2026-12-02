@@ -263,6 +263,26 @@ class PharmacyConfig(BaseModel):
         description="A person becomes STAFF after this long in the staff area, but only if they were never seen as a "
                     "customer first (on the shop floor, at a shelf, at the exit). Staff keep the role for the life "
                     "of their track; everyone else is a customer.")
+    # --- Transactions (never raise alerts)
+    wrist_debounce_sec: float = Field(default=0.3, ge=0.0,
+        description="A wrist must stay inside / outside the cash drawer or counter this long to count as in / out "
+                    "(filters a hand flicking past).")
+    handover_max_dist: float = Field(default=0.06, gt=0.0, le=1.0,
+        description="HANDOVER: a customer wrist and a staff wrist this close, as a fraction of the frame WIDTH "
+                    "(0.06 = 38 px at 640 wide), with the meeting point over the counter. A fraction, not pixels, "
+                    "so it means the same at 640 and 960 px uploads.")
+    handover_hold_sec: float = Field(default=0.3, ge=0.0,
+        description="The two wrists must stay that close this long to count as a handover.")
+    payment_window_sec: float = Field(default=20.0, gt=0.0,
+        description="PAYMENT: after a handover, the same staff member's wrist must reach the cash drawer within "
+                    "this time. Otherwise the transaction is abandoned (e.g. a card payment) and nobody is 'paid'.")
+    change_window_sec: float = Field(default=15.0, gt=0.0,
+        description="CHANGE (optional): after payment, the staff wrist coming back to the counter within this "
+                    "time completes the transaction. If it does not, the transaction completes when this time "
+                    "runs out or the customer leaves the counter.")
+    counter_leave_sec: float = Field(default=1.0, ge=0.0,
+        description="A customer counts as having left the counter after being away from it this long "
+                    "(box jitter at the edge of the counter zone must not end a sale).")
 
 
 class AlertConfig(BaseModel):
