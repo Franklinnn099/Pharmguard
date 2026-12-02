@@ -15,9 +15,9 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import cv2
 import numpy as np
 
-from pharmaguard.config import BehaviorConfig, ShelfZone
-from pharmaguard.detector import (KP_L_ELBOW, KP_L_HIP, KP_L_SHOULDER, KP_L_WRIST, KP_R_ELBOW, KP_R_HIP,
-                                  KP_R_SHOULDER, KP_R_WRIST)
+from pharmaguard.config import BehaviorConfig, ShelfZone, ZoneTestConfig
+from pharmaguard.detector import (KP_L_ANKLE, KP_L_ELBOW, KP_L_HIP, KP_L_KNEE, KP_L_SHOULDER, KP_L_WRIST,
+                                  KP_R_ANKLE, KP_R_ELBOW, KP_R_HIP, KP_R_KNEE, KP_R_SHOULDER, KP_R_WRIST)
 from pharmaguard.tracker import TrackedPerson
 
 Point = Tuple[float, float]
@@ -47,7 +47,12 @@ class PersonObservation:
     box: np.ndarray
     has_pose: bool
     hands: List[HandObservation] = field(default_factory=list)
-    near_zones: List[str] = field(default_factory=list)   # body overlaps these shelf zones
+    # Shelves the person is AT (presence, not contact): the foot point is in front of the shelf (under its
+    # horizontal span, at or below its top edge) or inside it, or a wrist is in it. Never the whole box.
+    # Contact itself is per hand (HandObservation.shelf_zone, wrists only).
+    near_zones: List[str] = field(default_factory=list)
+    foot: Optional[Point] = None                          # presence point (ankles, else box bottom-centre)
+    foot_source: str = ""                                 # "ankles" | "box" (debug overlay)
     pocket_centers: List[Point] = field(default_factory=list)
     pocket_radius: float = 0.0
     # Pocket regions as boxes [x1, y1, x2, y2] in pixels (one per visible hip), for the test and the overlay.
@@ -74,6 +79,23 @@ def box_overlap_fraction_with_polygon(box: np.ndarray, poly: np.ndarray, samples
     ys = np.linspace(box[1], box[3], samples)
     inside = sum(point_in_polygon((x, y), poly) for x in xs for y in ys)
     return inside / float(samples * samples)
+
+
+def foot_point(box: np.ndarray, kps: Optional[np.ndarray], min_conf: float) -> Tuple[Point, str]:
+    """Where the person stands: midpoint of the visible ankles, else the bottom-centre of their box."""
+    if kps is not None:
+        ankles = [(float(kps[i][0]), float(kps[i][1])) for i in (KP_L_ANKLE, KP_R_ANKLE) if kps[i][2] >= min_conf]
+        if ankles:
+            return (sum(a[0] for a in ankles) / len(ankles), sum(a[1] for a in ankles) / len(ankles)), "ankles"
+    return (float(box[0] + box[2]) / 2.0, float(box[3])), "box"
+
+
+def in_front_of(foot: Point, poly: np.ndarray) -> bool:
+    """Standing at a shelf: the foot point is inside it, or on the floor in front of it (under its horizontal span,
+    at or below its top edge). A camera facing the shelf sees the shopper's feet below the shelf front."""
+    if point_in_polygon(foot, poly):
+        return True
+    return float(poly[:, 0].min()) <= foot[0] <= float(poly[:, 0].max()) and foot[1] >= float(poly[:, 1].min())
 
 
 def _kp(kps: np.ndarray, idx: int, min_conf: float) -> Optional[Point]:
@@ -118,11 +140,14 @@ def bags_for_person(person_box: np.ndarray, bag_boxes: Sequence[np.ndarray]) -> 
 
 def observe_person(person: TrackedPerson, zone_polys: Dict[str, np.ndarray],
                    bag_boxes: Sequence[np.ndarray], cfg: BehaviorConfig,
-                   near_zone_min_fraction: float = 0.15) -> PersonObservation:
+                   zt: Optional[ZoneTestConfig] = None) -> PersonObservation:
+    """``zone_polys`` are CONTACT zones (shelves): only wrists can touch them. Being 'near' one means a wrist or the
+    foot point is inside it - never the whole person box (a large zone would otherwise catch everyone)."""
+    zt = zt or ZoneTestConfig()
     box = person.current_box
     obs = PersonObservation(tracker_id=person.tracker_id, box=box, has_pose=person.keypoints is not None)
-    obs.near_zones = [name for name, poly in zone_polys.items()
-                      if box_overlap_fraction_with_polygon(box, poly) >= near_zone_min_fraction]
+    obs.foot, obs.foot_source = foot_point(box, person.keypoints, zt.foot_keypoint_min_conf)
+    obs.near_zones = [name for name, poly in zone_polys.items() if in_front_of(obs.foot, poly)]
     if person.keypoints is None:
         return obs
 
@@ -145,7 +170,13 @@ def observe_person(person: TrackedPerson, zone_polys: Dict[str, np.ndarray],
         bx = [p[0] for p in body]
         by = [p[1] for p in body]
         m = cfg.torso_exclusion_torso * torso
-        obs.torso_box = np.array([min(bx) - m, min(by) - 0.5 * m, max(bx) + m, max(by) + 0.5 * m], np.float32)
+        # The column reaches down to the knees (or 0.8 torso below the hips): a hand hanging relaxed at the side is
+        # never shelf contact, however large the shelf zone is drawn (TECHNICAL_DECISIONS §27).
+        knees = [p for p in (_kp(kps, KP_L_KNEE, mc), _kp(kps, KP_R_KNEE, mc)) if p]
+        bottom = max(p[1] for p in knees) if knees else (max(p[1] for p in hips) + 0.8 * torso if hips
+                                                          else max(by) + 0.5 * m)
+        obs.torso_box = np.array([min(bx) - m, min(by) - 0.5 * m, max(bx) + m, max(bottom, max(by) + 0.5 * m)],
+                                 np.float32)
     # Pocket regions only where hips are actually detected (never invented). The hip threshold is a little
     # lower than for other joints: hips are often partly covered by clothing / a hand going into a pocket.
     pocket_hips = [p for p in (_kp(kps, KP_L_HIP, cfg.hip_min_conf), _kp(kps, KP_R_HIP, cfg.hip_min_conf)) if p]
@@ -160,13 +191,15 @@ def observe_person(person: TrackedPerson, zone_polys: Dict[str, np.ndarray],
     for side, idx, e_idx, s_idx in (("L", KP_L_WRIST, KP_L_ELBOW, KP_L_SHOULDER),
                                     ("R", KP_R_WRIST, KP_R_ELBOW, KP_R_SHOULDER)):
         conf = float(kps[idx][2])
-        pt = _kp(kps, idx, mc)
+        pt = _kp(kps, idx, zt.contact_keypoint_min_conf)
         reach = pt or _kp(kps, idx, cfg.pocket_wrist_min_conf)
         hand = HandObservation(side=side, point=pt, confidence=conf, reach_point=reach)
         if pt is not None:
             for name, poly in zone_polys.items():
                 if point_in_polygon(pt, poly):
                     hand.in_zone_raw = name
+                    if name not in obs.near_zones:
+                        obs.near_zones.append(name)
                     if obs.torso_box is None or not _in_box(pt, obs.torso_box):
                         hand.shelf_zone = name
                     break

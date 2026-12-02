@@ -138,7 +138,7 @@ def run_scene(actors: Sequence[Actor], zones: List[ShelfZone], fps: float = 9.0,
     analyzer.paid_at = rules.paid_within_grace
     scene = Scene(analyzer=analyzer, rules=rules)
     if score is not None:
-        scene.engine = PersonScoreEngine(zones, score, (pharmacy or PharmacyConfig()).area_min_overlap)
+        scene.engine = PersonScoreEngine(zones, score)
     plans = {a.tid: (a, a.states(fps)) for a in actors}
     n = max(len(p) for _, p in plans.values()) + int(tail * fps)
     persons: Dict[int, TrackedPerson] = {}

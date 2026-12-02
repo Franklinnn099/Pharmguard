@@ -1,0 +1,80 @@
+"""Zone accuracy (TECHNICAL_DECISIONS §27): CONTACT zones by wrist only, PRESENCE zones by the foot point only."""
+
+import numpy as np
+import pytest
+
+from pharmacy_scenarios import H, W, Actor, Seg, box_of, run_scene, skeleton, zone
+from pharmaguard.behavior import BehaviorEventType as E
+from pharmaguard.config import BehaviorConfig, ZoneTestConfig, zone_kind
+from pharmaguard.interaction import foot_point, observe_person, zone_polygons_px
+from pharmaguard.tracker import TrackedPerson
+
+WHOLE_FRAME_SHELF = zone("Big_shelf", "shelf", 0, 0, W, H)
+SHELF = zone("Shelf_A", "shelf", 60, 40, 260, 260)
+
+
+def person(kp):
+    return TrackedPerson(tracker_id=1, current_box=box_of(kp), confidence=0.9, centroid=(0, 0), keypoints=kp)
+
+
+def test_zone_kinds():
+    assert [zone_kind(t) for t in ("shelf", "cash_drawer", "controlled_cabinet")] == ["contact"] * 3
+    assert [zone_kind(t) for t in ("counter", "staff_area", "exit")] == ["presence"] * 3
+
+
+def test_contact_never_uses_the_person_box():
+    """Body fully inside a huge shelf zone, hands resting at the sides: no hand is in contact."""
+    obs = observe_person(person(skeleton(320)), zone_polygons_px([WHOLE_FRAME_SHELF], W, H), [], BehaviorConfig())
+    assert all(h.shelf_zone is None for h in obs.hands)        # resting wrists are inside the torso box
+
+
+def test_whole_frame_shelf_standing_still_raises_no_contact():
+    s = run_scene([Actor(2, 320, [Seg(6.0)])], [WHOLE_FRAME_SHELF])
+    assert not s.of(E.SHELF_CONTACT)
+
+
+def test_low_confidence_wrist_is_not_contact():
+    kp = skeleton(170, rw=(230.0, 110.0))
+    polys = zone_polygons_px([SHELF], W, H)
+    assert observe_person(person(kp), polys, [], BehaviorConfig()).hands[1].shelf_zone == "Shelf_A"
+    kp[10, 2] = 0.30                                            # below contact_keypoint_min_conf 0.35
+    assert observe_person(person(kp), polys, [], BehaviorConfig()).hands[1].shelf_zone is None
+    strict = ZoneTestConfig(contact_keypoint_min_conf=0.95)
+    kp[10, 2] = 0.9
+    assert observe_person(person(kp), polys, [], BehaviorConfig(), strict).hands[1].shelf_zone is None
+
+
+def test_foot_point_is_ankles_else_box_bottom():
+    kp = skeleton(300)
+    (x, y), src = foot_point(box_of(kp), kp, 0.35)
+    assert src == "ankles" and (x, y) == pytest.approx((300.0, 450.0))
+    kp[15, 2] = kp[16, 2] = 0.1                                 # ankles hidden (behind a counter)
+    box = box_of(kp)
+    (x, y), src = foot_point(box, kp, 0.35)
+    assert src == "box" and (x, y) == pytest.approx(((box[0] + box[2]) / 2, box[3]))
+    assert foot_point(box, None, 0.35)[1] == "box"
+
+
+def test_presence_zone_uses_the_foot_point_not_the_box():
+    """Counter drawn on the floor at the far right: a person whose BOX mostly covers it but whose FEET are outside
+    is not at the counter; a person standing in it is."""
+    from pharmaguard.pharmacy import PharmacyRules
+    counter = zone("Counter", "counter", 330, 380, 640, 480)
+    polys = PharmacyRules([counter])._polys("counter", W, H)
+    near = skeleton(300)                                        # feet at x 278-322: left of the counter
+    feet_out = foot_point(box_of(near), near, 0.35)[0]
+    assert PharmacyRules._in_area(feet_out, polys) is None
+    on = skeleton(450)
+    assert PharmacyRules._in_area(foot_point(box_of(on), on, 0.35)[0], polys) == "Counter"
+
+
+def test_score_history_records_presence_zones_only():
+    """zone entered/left = presence zones by foot point; a shelf (contact zone) never appears as 'zone entered'."""
+    from pharmaguard.config import PersonScoreConfig
+    exit_ = zone("Door", "exit", 0, 380, 120, 480)
+    s = run_scene([Actor(2, 170, [Seg(2.0), Seg(2.0, to=50), Seg(2.0)])], [WHOLE_FRAME_SHELF, exit_],
+                  score=PersonScoreConfig())
+    closed = [e for e in s.scored if e.event_type == E.INCIDENT_CLOSED and "reached Door" in e.description]
+    assert closed
+    hist = s.engine.ledger.history(2)          # visit closed at the exit: nothing left open for #2
+    assert hist == []

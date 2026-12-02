@@ -45,8 +45,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from pharmaguard.behavior import BehaviorEvent, BehaviorEventType as E, PharmacyBehaviorAnalyzer
-from pharmaguard.config import PharmacyConfig, ShelfZone
-from pharmaguard.interaction import bags_for_person, box_overlap_fraction_with_polygon, point_in_polygon
+from pharmaguard.config import PharmacyConfig, ShelfZone, ZoneTestConfig
+from pharmaguard.interaction import bags_for_person, foot_point, point_in_polygon
 from pharmaguard.tracker import TrackingResult
 
 ROLE_PENDING, ROLE_CUSTOMER, ROLE_STAFF = "pending", "customer", "staff"
@@ -150,9 +150,11 @@ class TrackState:
 class PharmacyRules:
     """Per-track roles and counter transactions over typed zones."""
 
-    def __init__(self, zones: List[ShelfZone], config: Optional[PharmacyConfig] = None):
+    def __init__(self, zones: List[ShelfZone], config: Optional[PharmacyConfig] = None,
+                 zone_tests: Optional[ZoneTestConfig] = None):
         self.zones = zones
         self.config = config or PharmacyConfig()
+        self.zone_tests = zone_tests or ZoneTestConfig()
         self.tracks: Dict[int, TrackState] = {}
         self.area = TrackState()                 # camera-wide rules (no staff, crowded, bag in staff area)
 
@@ -210,9 +212,11 @@ class PharmacyRules:
         return [(z.name, np.array([[p[0] * w, p[1] * h] for p in z.polygon_normalized], np.float32))
                 for z in self.zones if z.zone_type == zone_type]
 
-    def _in_area(self, box: np.ndarray, polys: Sequence[Tuple[str, np.ndarray]]) -> Optional[str]:
+    @staticmethod
+    def _in_area(foot: Point, polys: Sequence[Tuple[str, np.ndarray]]) -> Optional[str]:
+        """Presence zones (staff area, counter, exit) are tested with the person's foot point only."""
         for name, p in polys:
-            if box_overlap_fraction_with_polygon(box, p) >= self.config.area_min_overlap:
+            if point_in_polygon(foot, p):
                 return name
         return None
 
@@ -246,15 +250,16 @@ class PharmacyRules:
             tr = self.tracks.setdefault(tid, TrackState())
             if person.frames_lost > 0:
                 continue                                   # unseen: no new evidence
-            in_staff_area[tid] = bool(staff_polys) and self._in_area(person.current_box, staff_polys) is not None
+            foot = foot_point(person.current_box, person.keypoints, self.zone_tests.foot_keypoint_min_conf)[0]
+            in_staff_area[tid] = bool(staff_polys) and self._in_area(foot, staff_polys) is not None
             self._update_role(tr, in_staff_area[tid], bool(staff_polys), now)
             view = analyzer.person_view(tid) if analyzer is not None else None
             wrists[tid] = [h.point for h in (view.hands if view else []) if h.point is not None]
             if tr.role == ROLE_CUSTOMER:
-                at = counter_polys and self._in_area(person.current_box, counter_polys) is not None
+                at = counter_polys and self._in_area(foot, counter_polys) is not None
                 tr.at_counter.update(bool(at), now, cfg.counter_leave_sec if tr.at_counter.on else cfg.wrist_debounce_sec)
                 obs = view.observation if view else None
-                self._customer_rules(tid, tr, person.current_box, wrists[tid], obs, in_staff_area[tid],
+                self._customer_rules(tid, tr, foot, wrists[tid], obs, in_staff_area[tid],
                                      staff_polys, drawer_polys, cabinet_polys, exit_polys, now, events)
                 self._more_customer_rules(tid, tr, person.keypoints, obs, now, events)
             tr.last_t = now
@@ -438,15 +443,15 @@ class PharmacyRules:
             elif e.event_type == E.RETURNED_TO_SHELF:
                 tr.last_conceal = None                     # the item went back to the shelf
 
-    def _customer_rules(self, tid, tr, box, wrists, obs, in_staff_area, staff_polys, drawer_polys, cabinet_polys,
+    def _customer_rules(self, tid, tr, foot, wrists, obs, in_staff_area, staff_polys, drawer_polys, cabinet_polys,
                         exit_polys, now, events) -> None:
         cfg = self.config
-        exit_zone = self._in_area(box, exit_polys) if exit_polys else None
+        exit_zone = self._in_area(foot, exit_polys) if exit_polys else None
         if tr.in_exit.update(exit_zone is not None, now, cfg.exit_enter_sec) == "enter":
             self._check_exit(tid, tr, exit_zone, now, events)
 
         if tr.in_staff_area_as_customer.update(in_staff_area, now, cfg.customer_staff_area_sec) == "enter":
-            area = self._in_area(box, staff_polys) or "the staff area"
+            area = self._in_area(foot, staff_polys) or "the staff area"
             self._fire(tid, tr, E.CUSTOMER_IN_STAFF_AREA, cfg.customer_in_staff_area, area, now,
                        f"Customer #{tid} (first seen on the shop floor) has been in {area} for "
                        f"{cfg.customer_staff_area_sec:.0f}s or more", events)

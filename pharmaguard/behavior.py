@@ -27,7 +27,7 @@ import time
 
 import numpy as np
 
-from pharmaguard.config import BehaviorConfig, ShelfZone
+from pharmaguard.config import BehaviorConfig, ShelfZone, ZoneTestConfig
 from pharmaguard.interaction import HandObservation, PersonObservation, observe_person, zone_polygons_px
 from pharmaguard.tracker import TrackingResult
 
@@ -136,6 +136,7 @@ class PersonState:
     last_concealment_zone: str = ""
     exit_awarded: bool = True
     away_since: Optional[float] = None
+    conceal_foot: Optional[Tuple[float, float]] = None   # where they stood at the concealment (for 'moved away')
     level: int = LEVEL_NONE
     incident_id: int = 0
     last_seen: float = 0.0
@@ -160,9 +161,11 @@ class PersonView:
 class PharmacyBehaviorAnalyzer:
     """Temporal interaction analysis and suspicion scoring over tracked people."""
 
-    def __init__(self, zones: List[ShelfZone], config: Optional[BehaviorConfig] = None):
+    def __init__(self, zones: List[ShelfZone], config: Optional[BehaviorConfig] = None,
+                 zone_tests: Optional[ZoneTestConfig] = None):
         self.zones = zones
         self.config = config or BehaviorConfig()
+        self.zone_tests = zone_tests or ZoneTestConfig()
         self.people: Dict[int, PersonState] = {}
         self._incident_counter = 0
         self._zone_activity: Dict[str, str] = {}
@@ -256,7 +259,7 @@ class PharmacyBehaviorAnalyzer:
                 continue
 
             st.last_seen = now
-            obs = observe_person(person, polys, bag_boxes or [], cfg)
+            obs = observe_person(person, polys, bag_boxes or [], cfg, self.zone_tests)
             st.last_obs = obs
             for z in obs.near_zones:
                 if activity[z] == "IDLE":
@@ -271,7 +274,7 @@ class PharmacyBehaviorAnalyzer:
                     activity[hs.contact_zone] = "CONTACT"
 
             self._update_presence(st, tid, obs, zones_by_name, now, events)
-            self._check_away(st, tid, now, near=bool(obs.near_zones), events=events)
+            self._check_away(st, tid, now, near=self._stayed(st, obs), events=events)
             self._check_kept(st, tid, now, events)
             self._update_level(st, tid, now, events)
             person.in_shelf_zone = any(h.contact_zone for h in st.hands.values())
@@ -427,6 +430,7 @@ class PharmacyBehaviorAnalyzer:
         reason = f"{side} hand moved from {zone} to {what} {gap:.1f}s after shelf contact"
         self._add(st, now, target, weight, False, reason, zone, side)
         st.last_concealment_t, st.last_concealment_zone = now, zone
+        st.conceal_foot = st.last_obs.foot if st.last_obs is not None else None
         st.pending_keep = [p for p in st.pending_keep if p[0] != side] + [(side, target, zone, now)]
         st.exit_awarded = False
         st.away_since = None
@@ -467,6 +471,17 @@ class PharmacyBehaviorAnalyzer:
                 events.append(BehaviorEvent(BehaviorEventType.PROLONGED_PRESENCE, tid, name, now,
                                             dwell_time_seconds=round(now - since, 1),
                                             description=f"Person #{tid} at {name} for {now - since:.0f}s."))
+
+    @staticmethod
+    def _stayed(st: PersonState, obs: PersonObservation) -> bool:
+        """Still at the shelf: a wrist/foot in a shelf zone, or the foot point within half a body height of where
+        they stood at the concealment (body movement, not the whole-box overlap used before §27)."""
+        if obs.near_zones:
+            return True
+        if st.conceal_foot is None or obs.foot is None:
+            return False
+        h = float(obs.box[3] - obs.box[1])
+        return float(np.hypot(obs.foot[0] - st.conceal_foot[0], obs.foot[1] - st.conceal_foot[1])) <= 0.5 * h
 
     def _check_away(self, st: PersonState, tid: int, now: float, near: bool,
                     events: List[BehaviorEvent]) -> None:

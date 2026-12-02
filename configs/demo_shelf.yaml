@@ -35,9 +35,8 @@ pharmacy:
   # theft or intent. Each rule fires once per person (again after rule_rearm_sec). Levels: "off" / REVIEW / ALARM.
 
   # --- Where people are
-  # A person is 'in' an area zone (staff area, counter, exit) when at least this fraction of their box lies inside
-  # it. Draw the staff area over where staff bodies appear in the picture.
-  area_min_overlap: 0.4
+  # A person is 'in' an area zone (staff area, counter, exit) when their FOOT POINT (ankles, else the bottom-centre
+  # of their box) is inside it - see zone_tests below. Draw these zones on the floor where people stand.
   # A person becomes STAFF after this long in the staff area, but only if they were never seen as a customer first
   # (on the shop floor, at a shelf, at the exit). Staff keep the role for the life of their track; everyone else is
   # a customer.

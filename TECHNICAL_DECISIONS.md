@@ -966,3 +966,25 @@ expected per-rule alerts: the staff-area rule now arrives as a visit ALARM.
 **Limits:** synthetic skeletons, not staged footage: false-alarm and miss rates with the score are NOT measured yet.
 A re-link only happens while someone with a history is missing; two people in similar clothes can be swapped
 (threshold 0.80, not calibrated on real footage). Single camera.
+
+## 27. Zone Accuracy: Contact vs Presence Zones (2026-12-02, owner: "behaviour judgement gets unreliable with large zones")
+
+Scoring and verdicts (§26) are unchanged; only how zone events are produced. Built step by step, each with tests.
+
+**Step 1: two kinds of zone, never the whole person box** (`config.ZONE_KINDS`, `zone_kind()`, config `zone_tests:`).
+- CONTACT zones (shelf, cash_drawer, controlled_cabinet): wrist keypoints only, at >= `contact_keypoint_min_conf`
+  (0.35). PRESENCE zones (counter, staff_area, exit): the person's **foot point** only = midpoint of the ankles at
+  >= `foot_keypoint_min_conf`, else the bottom-centre of the box (`interaction.foot_point`).
+- Removed: `pharmacy.area_min_overlap` (40 % of the person box inside counter / staff area / exit) and the behaviour
+  engine's "near a shelf" = 15 % box overlap. Old YAML files that still contain `area_min_overlap` load (ignored).
+- **Found by test:** with a shelf zone drawn over the whole picture, a hand **hanging relaxed at the side** was
+  "in the shelf": the torso exclusion box stopped at the hips. It now runs from the shoulders down to the knees
+  (or 0.8 torso below the hips), so a hanging hand is never contact; a hand reaching out or up still is.
+- "At a shelf" (presence, used by prolonged presence, loitering, crouching-at-shelf, zone highlight) = the foot point
+  inside the shelf or on the floor in front of it (under its horizontal span, at or below its top edge), or a wrist in
+  it. "Moved away from the shelf" after a concealment = the foot point moved more than half a body height from where
+  the person stood at the concealment (was: box overlap gone).
+- The score engine (§26) records zone entered / left for presence zones only, by foot point; contact zones arrive as
+  their own events (shelf contact, drawer, rules).
+- Tests: `tests/test_zone_tests.py` (zone kinds, whole-frame shelf + hands at sides = no contact, low-confidence wrist
+  = no contact, foot point from ankles / box bottom, counter by foot point not box, history has presence zones only).

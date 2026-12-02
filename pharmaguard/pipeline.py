@@ -81,13 +81,13 @@ class PharmaGuardPipeline:
         # Component Initialization
         self.detector = detector or YOLODetector(self.config.detector)
         self.tracker = ByteTrackerWrapper(self.config.tracker)
-        self.behavior_analyzer = PharmacyBehaviorAnalyzer(self.config.zones, self.config.behavior)
-        self.pharmacy = PharmacyRules(self.config.zones, self.config.pharmacy)
+        self.behavior_analyzer = PharmacyBehaviorAnalyzer(self.config.zones, self.config.behavior, self.config.zone_tests)
+        self.pharmacy = PharmacyRules(self.config.zones, self.config.pharmacy, self.config.zone_tests)
         self.behavior_analyzer.paid_at = self.pharmacy.paid_within_grace
         self.scene = SceneMonitor(self.config.scene)
         # Cross-zone reasoning: per-person visit history + score decides REVIEW/ALARM (TECHNICAL_DECISIONS §26).
         self.person_score: Optional[PersonScoreEngine] = (
-            PersonScoreEngine(self.config.zones, self.config.score, self.config.pharmacy.area_min_overlap,
+            PersonScoreEngine(self.config.zones, self.config.score, self.config.zone_tests,
                               device=self.config.detector.device)
             if self.config.score.enabled else None)
         self.knife_boxes: List[np.ndarray] = []

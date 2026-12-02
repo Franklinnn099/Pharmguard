@@ -11,6 +11,14 @@ import yaml
 # Pharmacy layout areas a zone can be. 'counter' = the customer side of the counter.
 ZoneType = Literal["shelf", "counter", "staff_area", "cash_drawer", "controlled_cabinet", "exit"]
 ZONE_TYPES: Tuple[str, ...] = get_args(ZoneType)
+# How a zone is tested. CONTACT zones: wrist keypoints only (a hand reaching in). PRESENCE zones: the person's foot
+# point only (where they stand). The whole person box is never used for either (TECHNICAL_DECISIONS §27).
+ZONE_KINDS: Dict[str, str] = {"shelf": "contact", "cash_drawer": "contact", "controlled_cabinet": "contact",
+                              "counter": "presence", "staff_area": "presence", "exit": "presence"}
+
+
+def zone_kind(zone_type: str) -> str:
+    return ZONE_KINDS.get(zone_type, "contact")
 KNIFE_CLASS = 43                     # COCO 'knife'
 
 
@@ -216,9 +224,9 @@ class BehaviorConfig(BaseModel):
         description="Wrist may be at most this far ABOVE the hip line to count as pocket (holding a product "
                     "in front of the belly/chest is higher and must not count).")
     torso_exclusion_torso: float = Field(default=0.20, ge=0.0,
-        description="A wrist inside the person's own torso box (expanded by this many torso lengths) is NOT a "
-                    "shelf contact even if the shelf polygon is behind it - the shelf is behind the person "
-                    "in the image, so hands held at chest height would otherwise 'touch' it.")
+        description="A wrist inside the person's own body column (shoulders to knees, widened by this many torso "
+                    "lengths) is NOT a shelf contact even if the shelf polygon is behind it: hands held at chest "
+                    "height or hanging at the side would otherwise 'touch' a shelf drawn behind the person.")
     return_cancels_pocket_sec: float = Field(default=15.0, ge=0.0,
         description="If the same hand touches the shelf again within this time after a pocket-like movement, "
                     "that evidence is cancelled (item examined at waist and put back).")
@@ -261,9 +269,6 @@ class PharmacyConfig(BaseModel):
 
     These rules flag behaviour for STAFF REVIEW. They do not establish theft or intent.
     """
-    area_min_overlap: float = Field(default=0.40, gt=0.0, le=1.0,
-        description="A person is 'in' an area zone (staff area, counter, exit) when at least this fraction of their "
-                    "box lies inside it. Draw the staff area over where staff bodies appear in the picture.")
     staff_after_sec: float = Field(default=3.0, ge=0.0,
         description="A person becomes STAFF after this long in the staff area, but only if they were never seen as a "
                     "customer first (on the shop floor, at a shelf, at the exit). Staff keep the role for the life "
@@ -569,6 +574,16 @@ class DisplayConfig(BaseModel):
     hud_bg_color: List[int] = Field(default_factory=lambda: [20, 24, 30])  # Dark slate
 
 
+class ZoneTestConfig(BaseModel):
+    """How zones are tested (TECHNICAL_DECISIONS §27). CONTACT zones (shelf, cash drawer, controlled cabinet) are
+    tested with wrist keypoints only; PRESENCE zones (counter, staff area, exit) with the person's foot point only:
+    the midpoint of the ankle keypoints when visible, else the bottom-centre of the person box."""
+    contact_keypoint_min_conf: float = Field(default=0.35, ge=0.0, le=1.0,
+        description="A wrist counts for a contact zone only at or above this keypoint confidence.")
+    foot_keypoint_min_conf: float = Field(default=0.35, ge=0.0, le=1.0,
+        description="Ankles at or above this confidence give the foot point; otherwise the box bottom-centre.")
+
+
 class PersonScoreConfig(BaseModel):
     """Per-person event history and score (cross-zone reasoning, pharmaguard/ledger.py). Each event in a person's
     visit adds or subtracts points; the verdict (OK / REVIEW / ALARM) is decided when the score crosses a threshold
@@ -631,6 +646,7 @@ class PharmaGuardConfig(BaseModel):
     pharmacy: PharmacyConfig = Field(default_factory=PharmacyConfig)
     scene: SceneConfig = Field(default_factory=SceneConfig)
     score: PersonScoreConfig = Field(default_factory=PersonScoreConfig)
+    zone_tests: ZoneTestConfig = Field(default_factory=ZoneTestConfig)
     alert: AlertConfig = Field(default_factory=AlertConfig)
     display: DisplayConfig = Field(default_factory=DisplayConfig)
     stream: StreamConfig = Field(default_factory=StreamConfig)
