@@ -449,6 +449,28 @@ async def api_put_zones(camera_id: str, request: Request) -> JSONResponse:
     return JSONResponse({"ok": True, **(await run_in_threadpool(bridge.get_zones, cam))})
 
 
+@app.get("/api/zone-types")
+async def api_zone_types() -> JSONResponse:
+    """Zone types with label, colour, how each is judged and what it is for (editor dropdown, monitor legend)."""
+    from pharmaguard.zone_tools import zone_type_table
+    return JSONResponse({"types": zone_type_table()})
+
+
+@app.post("/api/zones/check")
+async def api_check_zones(request: Request) -> JSONResponse:
+    """Zone editor, before saving: body {"zones": [...]} -> size warnings and missing-zone warnings. Stateless."""
+    from pg_bridge import check_zones, validate_zones
+    try:
+        body = await request.json()
+    except ValueError:
+        return JSONResponse({"ok": False, "error": "body must be JSON"}, status_code=400)
+    zones, err = validate_zones(body.get("zones") if isinstance(body, dict) else None)
+    if err:
+        return JSONResponse({"ok": False, "error": err}, status_code=400)
+    limit = bridge._make_config("_check").zone_tests.max_contact_zone_frac
+    return JSONResponse({"ok": True, **check_zones(zones, limit)})
+
+
 @app.post("/api/debug")
 async def api_debug(request: Request) -> JSONResponse:
     """Dashboard switch for the zone debug overlay on every camera: body {"on": true|false}."""

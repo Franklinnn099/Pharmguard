@@ -16,7 +16,7 @@ import cv2
 import torch
 
 from collections import deque
-from pharmaguard.config import PharmaGuardConfig, DetectorConfig, ShelfZone, zone_kind
+from pharmaguard.config import ZONE_STYLES, PharmaGuardConfig, DetectorConfig, ShelfZone, zone_kind, zone_label
 from pharmaguard.detector import BaseDetector, YOLODetector, DetectionResult, make_item_detector
 from pharmaguard.object_scan import AsyncObjectScanner, ScannedObject, visible
 from pharmaguard.tracker import ByteTrackerWrapper, TrackingResult, TrackedPerson
@@ -413,7 +413,8 @@ class PharmaGuardPipeline:
             persons.append(entry)
         alarm = self.alarm.snapshot()
         return {
-            "zones": [{"name": z.name, "polygon": z.polygon_normalized,
+            "zones": [{"name": z.name, "polygon": z.polygon_normalized, "type": z.zone_type,
+                       "label": zone_label(z.name, z.zone_type), "color": ZONE_STYLES[z.zone_type]["color"],
                        "state": zone_activity.get(z.name, "IDLE")} for z in self.config.zones],
             "bags": [[nx(b[0]), ny(b[1]), nx(b[2]), ny(b[3])] for b in self.bag_boxes],
             "bag_conf": [round(c, 3) for c in self.bag_confs],

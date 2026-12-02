@@ -8,17 +8,66 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 import os
 import yaml
 
-# Pharmacy layout areas a zone can be. 'counter' = the customer side of the counter.
-ZoneType = Literal["shelf", "counter", "staff_area", "cash_drawer", "controlled_cabinet", "exit"]
+# Pharmacy layout areas a zone can be. 'counter' = the customer side of the counter; 'ignore' = walkway (no events).
+ZoneType = Literal["shelf", "counter", "staff_area", "cash_drawer", "controlled_cabinet", "exit", "ignore"]
 ZONE_TYPES: Tuple[str, ...] = get_args(ZoneType)
-# How a zone is tested. CONTACT zones: wrist keypoints only (a hand reaching in). PRESENCE zones: the person's foot
-# point only (where they stand). The whole person box is never used for either (TECHNICAL_DECISIONS §27).
-ZONE_KINDS: Dict[str, str] = {"shelf": "contact", "cash_drawer": "contact", "controlled_cabinet": "contact",
-                              "counter": "presence", "staff_area": "presence", "exit": "presence"}
+
+# THE zone type table (TECHNICAL_DECISIONS §28): label drawn on the video, colour (video, editor, monitor legend), how
+# it is tested and what it is for. Every view reads this; nothing else defines zone colours or labels.
+#   kind: CONTACT = wrist keypoints only (a hand reaching in); PRESENCE = the person's foot point only (where they
+#   stand); IGNORE = no events at all for points inside it. The whole person box is never used (§27).
+ZONE_STYLES: Dict[str, Dict[str, str]] = {
+    "shelf": {"label": "SHELF", "name": "Shelf", "color": "#22d3ee", "kind": "contact",
+              "help": "Normal products. A hand (wrist) reaching in counts."},
+    "counter": {"label": "CASHIER", "name": "Counter / cashier (customer side)", "color": "#a3e635", "kind": "presence",
+                "help": "Where customers stand to pay. Judged by their feet."},
+    "staff_area": {"label": "STAFF SIDE", "name": "Staff side (behind the counter)", "color": "#c084fc",
+                   "kind": "presence", "help": "Behind the counter. Anyone who stays here becomes staff. Judged by feet."},
+    "cash_drawer": {"label": "DRAWER", "name": "Cash drawer", "color": "#fbbf24", "kind": "contact",
+                    "help": "The till drawer. A hand (wrist) reaching in counts."},
+    "controlled_cabinet": {"label": "CONTROLLED", "name": "Controlled-drug cabinet", "color": "#f87171",
+                           "kind": "contact", "help": "Locked / controlled drugs. A hand (wrist) reaching in counts."},
+    "exit": {"label": "EXIT", "name": "Exit / door", "color": "#f472b6", "kind": "presence",
+             "help": "The way out. Reaching it ends a person's visit and decides the verdict. Judged by feet."},
+    "ignore": {"label": "IGNORE", "name": "Ignore / walkway", "color": "#94a3b8", "kind": "ignore",
+               "help": "Walkway or area to leave alone: no events at all for hands or feet inside it."},
+}
+ZONE_KINDS: Dict[str, str] = {t: s["kind"] for t, s in ZONE_STYLES.items()}
+
+# Words in a zone NAME that suggest its type, for zone files saved before types existed (the editor asks to confirm).
+_TYPE_HINTS = (("ignore", ("ignore", "walkway", "aisle", "corridor", "passage")),
+               ("cash_drawer", ("drawer", "till", "cash_d", "cashbox")),   # not "cash": "Cashier" is the counter
+               ("controlled_cabinet", ("cabinet", "controlled", "cd_", "dda", "locked")),
+               ("staff_area", ("staff", "behind", "pharmacist", "dispens")),
+               ("exit", ("exit", "door", "entrance", "way_out")),
+               ("counter", ("counter", "cashier", "checkout", "desk", "pay")),
+               ("shelf", ("shelf", "rack", "display", "gondola")))
 
 
 def zone_kind(zone_type: str) -> str:
     return ZONE_KINDS.get(zone_type, "contact")
+
+
+def guess_zone_type(name: str) -> str:
+    """Best guess of a zone's type from its name (old zone files have no type). Unknown names are shelves, which is
+    what every zone was before types existed."""
+    n = (name or "").lower().replace(" ", "_").replace("-", "_")
+    for ztype, words in _TYPE_HINTS:
+        if any(w in n for w in words):
+            return ztype
+    return "shelf"
+
+
+def zone_label(name: str, zone_type: str) -> str:
+    """Label drawn on the live view: the type's label plus what is left of the name once a type word is removed,
+    e.g. Shelf_A -> "SHELF A", Counter_1 -> "CASHIER 1", Door -> "EXIT", Painkillers -> "SHELF PAINKILLERS"."""
+    rest = (name or "").replace("_", " ").replace("-", " ").strip()
+    hints = [h.split("_")[0] for h in dict(_TYPE_HINTS).get(zone_type, ()) + (zone_type,) if h.split("_")[0]]
+    if zone_type == "staff_area":
+        hints += ["area", "side", "counter"]   # "Behind_counter" is the staff side, not a second cashier
+    words = [w for w in rest.split() if not any(w.lower().startswith(h) for h in hints)]
+    label = ZONE_STYLES.get(zone_type, ZONE_STYLES["shelf"])["label"]
+    return (label + " " + " ".join(words).upper()).strip()
 KNIFE_CLASS = 43                     # COCO 'knife'
 
 
@@ -43,10 +92,17 @@ class ShelfZone(BaseModel):
     )
     zone_type: ZoneType = Field(
         default="shelf",
-        description="What this area is. Only 'shelf' zones take part in the shelf-contact / concealment rules; "
-                    "the others drive the pharmacy rules (roles, transactions, staff and customer rules). "
-                    "Zones saved before types existed have no type and load as 'shelf'."
-    )
+        description="What this area is (see ZONE_STYLES). Only 'shelf' zones take part in the shelf-contact / "
+                    "concealment rules; the others drive the pharmacy rules; 'ignore' silences everything inside it. "
+                    "Zones saved before types existed have no type: it is guessed from the name (the editor asks "
+                    "to confirm).")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _guess_missing_type(cls, data: Any) -> Any:
+        if isinstance(data, dict) and not data.get("zone_type"):
+            data = {**data, "zone_type": guess_zone_type(str(data.get("name", "")))}
+        return data
 
 
 class DetectorConfig(BaseModel):

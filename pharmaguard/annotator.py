@@ -8,12 +8,18 @@ from typing import Any, Callable, List, Dict, Tuple, Optional
 import numpy as np
 import cv2
 
-from pharmaguard.config import DisplayConfig, ShelfZone
+from pharmaguard.config import ZONE_STYLES, DisplayConfig, ShelfZone, zone_label
 from pharmaguard.tracker import TrackingResult, TrackedPerson
 
-# BGR colours for non-shelf zone types (same hues as the phone zone editor).
-TYPE_COLORS = {"counter": (53, 230, 163), "staff_area": (252, 132, 192), "cash_drawer": (36, 191, 251),
-               "controlled_cabinet": (113, 113, 248), "exit": (182, 114, 244)}
+
+def _bgr(hex_color: str) -> Tuple[int, int, int]:
+    h = hex_color.lstrip("#")
+    return int(h[4:6], 16), int(h[2:4], 16), int(h[0:2], 16)
+
+
+# BGR colour per zone type, from the one zone type table (config.ZONE_STYLES): video, editor and legend all match.
+TYPE_COLORS = {t: _bgr(s["color"]) for t, s in ZONE_STYLES.items()}
+CONTACT_COLOR = (50, 50, 255)        # a hand is in a shelf right now (red)
 
 
 class SecurityAnnotator:
@@ -35,27 +41,26 @@ class SecurityAnnotator:
 
         h, w = frame.shape[:2]
         overlay = frame.copy()
-        styles = {  # BGR fill, border
-            "CONTACT": ((20, 20, 180), (50, 50, 255)),
-            "PRESENCE": ((20, 120, 180), (40, 180, 255)),
-            "IDLE": ((180, 130, 20), (255, 200, 50)),
-        }
 
         for zone in zones:
             pts = self._denormalize_polygon(zone.polygon_normalized, w, h)
             state = activity.get(zone.name, "IDLE")
             if isinstance(state, bool):
                 state = "CONTACT" if state else "IDLE"
-            fill_color, border_color = styles.get(state, styles["IDLE"])
             ztype = getattr(zone, "zone_type", "shelf")
-            if ztype != "shelf":   # non-shelf areas: fixed colour per type, no shelf-contact states
-                fill_color = border_color = TYPE_COLORS.get(ztype, border_color)
+            color = TYPE_COLORS.get(ztype, TYPE_COLORS["shelf"])
+            hand_in = ztype == "shelf" and state == "CONTACT"
+            border_color = CONTACT_COLOR if hand_in else color
 
-            cv2.fillPoly(overlay, [pts], fill_color)
-            cv2.polylines(frame, [pts], isClosed=True, color=border_color, thickness=1, lineType=cv2.LINE_AA)
+            if ztype == "ignore":     # walkway: thin outline only, nothing happens here
+                cv2.polylines(frame, [pts], isClosed=True, color=color, thickness=1, lineType=cv2.LINE_4)
+            else:
+                cv2.fillPoly(overlay, [pts], border_color)
+                cv2.polylines(frame, [pts], isClosed=True, color=border_color, thickness=2 if hand_in else 1,
+                              lineType=cv2.LINE_AA)
 
-            # Small name tag inside the zone's top-left corner; the colour carries the state.
-            status_text = zone.name + (" - hand in" if ztype == "shelf" and state == "CONTACT" else "")
+            # Type label ("SHELF A", "CASHIER", "EXIT") inside the zone's top-left corner, in the type's colour.
+            status_text = zone_label(zone.name, ztype) + (" - HAND IN" if hand_in else "")
             text_size = cv2.getTextSize(status_text, cv2.FONT_HERSHEY_SIMPLEX, 0.4, 1)[0]
             badge_x = max(4, min(w - text_size[0] - 8, int(pts[:, 0].min()) + 4))
             badge_y = max(40, int(pts[:, 1].min()) + text_size[1] + 6)

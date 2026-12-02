@@ -240,9 +240,6 @@ FAST_STREAM_HEAD = """
   const markPainted = () => { S.painted++; window.__pgFastPainted = (window.__pgFastPainted || 0) + 1; };
 
   // ---- overlay drawing (mirrors pharmaguard/annotator.py colours)
-  const ZONE = {CONTACT: ['rgba(180,20,20,0.25)', 'rgb(255,50,50)', 'HAND CONTACT'],
-                PRESENCE: ['rgba(180,120,20,0.25)', 'rgb(255,180,40)', 'PERSON AT SHELF'],
-                IDLE: ['rgba(20,130,180,0.25)', 'rgb(50,200,255)', 'CLEAR']};
   const LEVEL = {0: 'rgb(40,180,255)', 1: 'rgb(255,190,0)', 2: 'rgb(255,0,0)'};
   const HAND = {free: 'rgb(80,220,80)', shelf: 'rgb(255,140,0)', pocket: 'rgb(255,0,255)'};
   function label(g, text, x, y, color, bg) {
@@ -253,12 +250,17 @@ FAST_STREAM_HEAD = """
   function drawOverlay(g, W, H, o, stale) {
     g.save(); if (stale) g.globalAlpha = 0.45;
     for (const z of o.zones || []) {
-      const st = ZONE[z.state] || ZONE.IDLE;
+      // Colour and label come from the zone type table on the server (config.ZONE_STYLES), like the video overlay.
+      const handIn = z.type === 'shelf' && z.state === 'CONTACT';
+      const col = handIn ? 'rgb(255,50,50)' : (z.color || 'rgb(50,200,255)');
       g.beginPath();
       z.polygon.forEach((p, i) => i ? g.lineTo(p[0]*W, p[1]*H) : g.moveTo(p[0]*W, p[1]*H));
       g.closePath();
-      g.fillStyle = st[0]; g.fill(); g.strokeStyle = st[1]; g.lineWidth = 2; g.stroke();
-      label(g, 'ZONE: ' + z.name + ' [' + st[2] + ']', Math.max(8, z.polygon[0][0]*W), Math.max(40, z.polygon[0][1]*H - 8), st[1]);
+      if (z.type !== 'ignore') { g.globalAlpha = 0.18; g.fillStyle = col; g.fill(); g.globalAlpha = 1; }
+      g.strokeStyle = col; g.lineWidth = handIn ? 3 : 1.5; g.stroke();
+      const xs = z.polygon.map(p => p[0]), ys = z.polygon.map(p => p[1]);
+      label(g, (z.label || z.name) + (handIn ? ' - HAND IN' : ''), Math.max(4, Math.min(...xs)*W + 4),
+            Math.max(16, Math.min(...ys)*H + 16), col);
     }
     for (const b of o.bags || []) {
       g.strokeStyle = 'rgb(200,60,200)'; g.lineWidth = 1; g.strokeRect(b[0]*W, b[1]*H, (b[2]-b[0])*W, (b[3]-b[1])*H);

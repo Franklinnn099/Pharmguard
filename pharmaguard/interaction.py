@@ -52,6 +52,7 @@ class PersonObservation:
     # Contact itself is per hand (HandObservation.shelf_zone, wrists only).
     near_zones: List[str] = field(default_factory=list)
     foot: Optional[Point] = None                          # presence point (ankles, else box bottom-centre)
+    ignored: bool = False                                 # foot point in an 'ignore' zone: no zone events at all
     foot_source: str = ""                                 # "ankles" | "box" (debug overlay)
     pocket_centers: List[Point] = field(default_factory=list)
     pocket_radius: float = 0.0
@@ -88,6 +89,15 @@ def foot_point(box: np.ndarray, kps: Optional[np.ndarray], min_conf: float) -> T
         if ankles:
             return (sum(a[0] for a in ankles) / len(ankles), sum(a[1] for a in ankles) / len(ankles)), "ankles"
     return (float(box[0] + box[2]) / 2.0, float(box[3])), "box"
+
+
+def ignore_polygons(zones: Sequence[ShelfZone], width: int, height: int) -> List[np.ndarray]:
+    """'ignore' (walkway) zones: no events at all for a hand or foot inside them (TECHNICAL_DECISIONS §28)."""
+    return list(zone_polygons_px([z for z in zones if z.zone_type == "ignore"], width, height).values())
+
+
+def in_any(pt: Optional[Point], polys: Sequence[np.ndarray]) -> bool:
+    return pt is not None and any(point_in_polygon(pt, p) for p in polys)
 
 
 def in_front_of(foot: Point, poly: np.ndarray) -> bool:
@@ -140,13 +150,18 @@ def bags_for_person(person_box: np.ndarray, bag_boxes: Sequence[np.ndarray]) -> 
 
 def observe_person(person: TrackedPerson, zone_polys: Dict[str, np.ndarray],
                    bag_boxes: Sequence[np.ndarray], cfg: BehaviorConfig,
-                   zt: Optional[ZoneTestConfig] = None) -> PersonObservation:
+                   zt: Optional[ZoneTestConfig] = None,
+                   ignore: Sequence[np.ndarray] = ()) -> PersonObservation:
     """``zone_polys`` are CONTACT zones (shelves): only wrists can touch them. Being 'near' one means a wrist or the
     foot point is inside it - never the whole person box (a large zone would otherwise catch everyone)."""
     zt = zt or ZoneTestConfig()
     box = person.current_box
     obs = PersonObservation(tracker_id=person.tracker_id, box=box, has_pose=person.keypoints is not None)
     obs.foot, obs.foot_source = foot_point(box, person.keypoints, zt.foot_keypoint_min_conf)
+    if in_any(obs.foot, ignore):                 # standing in a walkway / ignore zone: hands and feet count for nothing
+        obs.ignored = True
+        obs.hands = [HandObservation(side=s, point=None, confidence=0.0) for s in ("L", "R")]
+        return obs
     obs.near_zones = [name for name, poly in zone_polys.items() if in_front_of(obs.foot, poly)]
     if person.keypoints is None:
         return obs
@@ -193,6 +208,8 @@ def observe_person(person: TrackedPerson, zone_polys: Dict[str, np.ndarray],
         conf = float(kps[idx][2])
         pt = _kp(kps, idx, zt.contact_keypoint_min_conf)
         reach = pt or _kp(kps, idx, cfg.pocket_wrist_min_conf)
+        if in_any(reach, ignore):                # a hand inside an ignore zone counts for nothing
+            pt = reach = None
         hand = HandObservation(side=side, point=pt, confidence=conf, reach_point=reach)
         if pt is not None:
             for name, poly in zone_polys.items():

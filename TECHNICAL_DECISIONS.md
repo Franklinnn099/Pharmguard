@@ -1034,3 +1034,33 @@ inside a shelf zone stay non-contact.
 scripted skeletons; the foot point falls back to the box bottom when ankles are hidden (behind a counter), so draw
 presence zones where feet or the box bottom actually appear; the pass-through speed (0.5 body heights/s) and the
 30 % zone-size warning are reasoned defaults, not yet calibrated on staged footage.
+
+## 28. Zone Types in the Editor; Rules Read the Type (2026-12-02, owner request)
+
+Scores, points and thresholds unchanged. Rules already read `zone_type` (never the name) since §25; this round makes
+the type explicit everywhere and adds what was missing.
+
+- **One type table** `config.ZONE_STYLES` (label, colour, kind, help): the video overlay (`annotator`), the browser
+  smooth overlay (`fast_stream`, via the overlay payload's `type` / `label` / `color`), the phone zone editor and the
+  monitor legend all read it (`GET /api/zone-types`); nothing else defines zone colours or labels. Live-view labels:
+  `zone_label()` = type label + what is left of the name ("SHELF A", "CASHIER 1", "STAFF SIDE", "DRAWER", "EXIT").
+  A shelf turns red with "HAND IN" while a hand is in it.
+- **New type `ignore` (walkway)**: a person whose foot point is inside it raises no zone events at all (no hands, no
+  presence, no role change - so staff crossing a walkway stay staff); a wrist inside it counts for no zone, pocket or bag.
+- **Editor** (`/zones/{camera}`, rewritten): type first, then corners; every zone row edits name and type in place,
+  "Move corners" shows draggable handles (corners move only after that, so a tap never moves one by accident), Split
+  for contact zones, Delete. Live checks after every change via stateless `POST /api/zones/check`: oversized contact
+  zones (§27) and **missing zones with what each gap breaks** (`zone_tools.layout_warnings`): no zones, no shelf, no exit
+  ("the walk-out rule can't work without an exit zone"), cashier without staff side, staff side without cashier, no
+  sale possible, drawer / controlled cabinet without a staff side (everyone is a customer, any hand alarms). The
+  dashboard Zones tab shows the same warnings.
+- **Old zone files** (no `zone_type`): the type is guessed from the name (`guess_zone_type`; unknown names stay
+  shelves, which is what they were), in `ShelfZone` and the camera server's validation, so YAML and phone files both
+  work. The editor lists guessed zones ("type guessed from the name - check it", Confirm type); saving writes the
+  types. Found by test: "Cashier" contains "cash" and was guessed as a cash drawer; the drawer hint is now "cash_d".
+- Fixed in passing: the editor showed the image's alt text over the empty picture (`display:inline-block` overrode
+  `hidden`).
+- Checked in Chrome on a throwaway server with a type-less zone file: guesses SHELF / EXIT / CASHIER, the guess banner,
+  the "cashier without a staff side" warning, a dragged corner (4 % -> 8 %), save writes the types, monitor legend.
+- Tests: `tests/test_zone_types.py` (31: table, labels, guesses, type-not-name, ignore zone x3, layout warnings, old file
+  round trip, endpoints, overlay colour + payload, pages). Full suite 450 passed.

@@ -46,7 +46,7 @@ import numpy as np
 
 from pharmaguard.behavior import BehaviorEvent, BehaviorEventType as E, PharmacyBehaviorAnalyzer
 from pharmaguard.config import PharmacyConfig, ShelfZone, ZoneTestConfig
-from pharmaguard.interaction import bags_for_person, foot_point, point_in_polygon
+from pharmaguard.interaction import bags_for_person, foot_point, ignore_polygons, in_any, point_in_polygon
 from pharmaguard.tracker import TrackingResult
 
 ROLE_PENDING, ROLE_CUSTOMER, ROLE_STAFF = "pending", "customer", "staff"
@@ -246,6 +246,7 @@ class PharmacyRules:
         drawer_polys = self._polys("cash_drawer", frame_width, frame_height)
         cabinet_polys = self._polys("controlled_cabinet", frame_width, frame_height)
         exit_polys = self._polys("exit", frame_width, frame_height)
+        ignore = ignore_polygons(self.zones, frame_width, frame_height)
         self._note_shelf_events(behavior_events)
 
         wrists: Dict[int, List[Point]] = {}
@@ -255,6 +256,9 @@ class PharmacyRules:
             if person.frames_lost > 0:
                 continue                                   # unseen: no new evidence
             foot = foot_point(person.current_box, person.keypoints, self.zone_tests.foot_keypoint_min_conf)[0]
+            if in_any(foot, ignore):
+                tr.last_t = now
+                continue                                   # in a walkway / ignore zone: no role change, no rules
             in_staff_area[tid] = bool(staff_polys) and self._in_area(foot, staff_polys) is not None
             self._update_role(tr, in_staff_area[tid], bool(staff_polys), now)
             view = analyzer.person_view(tid) if analyzer is not None else None

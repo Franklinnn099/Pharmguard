@@ -17,7 +17,7 @@ import numpy as np
 import yaml
 
 from pharmaguard.config import ZONE_TYPES, ShelfZone, zone_kind
-from pharmaguard.zone_tools import area_fraction, oversized_contact_zones, split_zone
+from pharmaguard.zone_tools import area_fraction, layout_warnings, oversized_contact_zones, split_zone
 
 DraftT = Dict[str, Any]          # {"points": [[x, y], ...] in pixels, "w": int, "h": int}
 ZoneDicts = List[Dict[str, Any]]  # ShelfZone.model_dump() list (JSON-friendly for gr.State)
@@ -133,6 +133,9 @@ def zones_summary(zones: ZoneDicts, live_names: List[str], max_frac: float = 0.3
     warnings = oversized_contact_zones(zones, max_frac)
     if warnings:
         rows += ["", "**⚠ Zone too large to judge hands reliably:**"] + [f"- {w}" for w in warnings]
+    missing = layout_warnings(zones)
+    if missing:
+        rows += ["", "**⚠ Missing zones - what this breaks:**"] + [f"- **{m['problem']}** {m['breaks']}" for m in missing]
     return "\n".join(rows)
 
 

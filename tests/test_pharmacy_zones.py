@@ -17,7 +17,9 @@ SERVER_DIR = str(__import__("pathlib").Path(__file__).resolve().parents[1] / "ph
 
 
 def test_zone_types_are_the_pharmacy_layout():
-    assert ZONE_TYPES == ("shelf", "counter", "staff_area", "cash_drawer", "controlled_cabinet", "exit")
+    from pharmaguard.config import ZONE_STYLES
+    assert ZONE_TYPES == ("shelf", "counter", "staff_area", "cash_drawer", "controlled_cabinet", "exit", "ignore")
+    assert set(ZONE_STYLES) == set(ZONE_TYPES)                 # every type has a label, colour and kind
 
 
 def test_zone_without_type_is_a_shelf_and_bad_type_is_rejected():

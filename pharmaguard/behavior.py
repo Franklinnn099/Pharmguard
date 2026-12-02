@@ -28,7 +28,8 @@ import time
 import numpy as np
 
 from pharmaguard.config import BehaviorConfig, ShelfZone, ZoneTestConfig
-from pharmaguard.interaction import HandObservation, PersonObservation, observe_person, zone_polygons_px
+from pharmaguard.interaction import (HandObservation, PersonObservation, ignore_polygons, observe_person,
+                                     zone_polygons_px)
 from pharmaguard.tracker import TrackingResult
 
 
@@ -267,7 +268,8 @@ class PharmacyBehaviorAnalyzer:
                 continue
 
             st.last_seen = now
-            obs = observe_person(person, polys, bag_boxes or [], cfg, self.zone_tests)
+            obs = observe_person(person, polys, bag_boxes or [], cfg, self.zone_tests,
+                                 ignore_polygons(self.zones, frame_width, frame_height))
             st.last_obs = obs
             self._update_motion(st, obs, now)
             for z in obs.near_zones:

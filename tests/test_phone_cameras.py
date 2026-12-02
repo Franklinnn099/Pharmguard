@@ -323,8 +323,9 @@ def test_zone_editor_endpoints_save_per_camera(monkeypatch, tmp_path):
     page = client.get("/zones/cam1")
     assert page.status_code == 200 and "/api/cameras/" in page.text and ">cam1<" in page.text
 
-    assert client.get("/api/cameras/cam1/zones").json() == {"camera_id": "cam1", "zones": [], "source": "none",
-                                                             "max_contact_zone_frac": 0.3, "warnings": []}
+    empty = client.get("/api/cameras/cam1/zones").json()
+    assert {k: empty[k] for k in ("camera_id", "zones", "source")} == {"camera_id": "cam1", "zones": [], "source": "none"}
+    assert empty["layout_warnings"][0]["problem"] == "No zones drawn."
     box = [[0.2, 0.2], [0.8, 0.2], [0.8, 0.7], [0.2, 0.7]]
     r = client.put("/api/cameras/cam1/zones", json={"zones": [{"name": "Front", "polygon_normalized": box}]})
     assert r.status_code == 200 and r.json()["source"] == "camera"

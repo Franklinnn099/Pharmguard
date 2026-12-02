@@ -27,7 +27,7 @@ import numpy as np
 
 from pharmaguard.behavior import BehaviorEvent, BehaviorEventType as E
 from pharmaguard.config import PersonScoreConfig, ShelfZone, ZoneTestConfig, zone_kind
-from pharmaguard.interaction import foot_point, point_in_polygon
+from pharmaguard.interaction import foot_point, ignore_polygons, in_any, point_in_polygon
 from pharmaguard.ledger import ALARM, OK, REVIEW, PersonLedger, Verdict
 from pharmaguard.tracker import TrackingResult
 
@@ -199,9 +199,12 @@ class PersonScoreEngine:
         hold = self.zone_tests.presence_min_sec
         polys = [(z.name, z.zone_type, np.array([[p[0] * w, p[1] * h] for p in z.polygon_normalized], np.float32))
                  for z in self.zones if zone_kind(z.zone_type) == "presence"]
+        ignore = ignore_polygons(self.zones, w, h)
         for tid, person in visible.items():
             tr = self._tracks[tid]
             foot, src = foot_point(person.current_box, person.keypoints, self.zone_tests.foot_keypoint_min_conf)
+            if in_any(foot, ignore):
+                continue                                 # walkway / ignore zone: no zone entered / left
             trig = f"foot ({src})"
             for name, ztype, poly in polys:
                 inside = point_in_polygon(foot, poly)

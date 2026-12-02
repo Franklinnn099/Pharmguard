@@ -71,3 +71,43 @@ def split_zone(zone: Dict[str, Any], parts: int) -> List[Dict[str, Any]]:
     if len(pieces) < 2:
         return [zone]
     return [{**zone, "name": f"{zone['name']}_{i + 1}", "polygon_normalized": p} for i, p in enumerate(pieces)]
+
+
+def layout_warnings(zones: Sequence[Dict[str, Any]]) -> List[Dict[str, str]]:
+    """Required zones that are missing, and what each gap breaks (zone editor, TECHNICAL_DECISIONS §28)."""
+    have = {z.get("zone_type", "shelf") for z in zones}
+    out: List[Dict[str, str]] = []
+
+    def warn(problem: str, breaks: str) -> None:
+        out.append({"problem": problem, "breaks": breaks})
+
+    if not zones:
+        warn("No zones drawn.", "Nothing on this camera is watched: no reviews or alarms can be raised.")
+        return out
+    if "shelf" not in have:
+        warn("No shelf zone.", "Shelf contact, hand-to-bag / pocket and the visit score from products can't work.")
+    if "exit" not in have:
+        warn("No exit zone.", "The walk-out rule can't work without an exit zone: leaving through the door is not seen "
+                              "as an exit, so a visit is only judged when the camera loses the person.")
+    if "counter" in have and "staff_area" not in have:
+        warn("Cashier zone without a staff side.", "Nobody can become staff, so no sale (handover, payment) can be "
+                                                   "recognised and paid customers are never marked as paid.")
+    if "staff_area" in have and "counter" not in have:
+        warn("Staff side without a cashier zone.", "Sales can't be recognised: a customer must stand at the cashier "
+                                                   "zone for a handover to count.")
+    if "counter" not in have and "staff_area" not in have and "shelf" in have:
+        warn("No cashier zone or staff side.", "Paying can't be seen, so a customer who takes an item and pays "
+                                               "still counts as unpaid at the exit.")
+    if "cash_drawer" in have and "staff_area" not in have:
+        warn("Cash drawer without a staff side.", "Everyone is a customer, so ANY hand in the drawer raises an alarm "
+                                                  "and the payment step of a sale is never recognised.")
+    if "controlled_cabinet" in have and "staff_area" not in have:
+        warn("Controlled-drug cabinet without a staff side.", "Everyone is a customer, so ANY hand in the cabinet, "
+                                                              "including the pharmacist's, raises an alarm.")
+    return out
+
+
+def zone_type_table() -> List[Dict[str, str]]:
+    """The zone types for the editor dropdown and the monitor legend (from config.ZONE_STYLES)."""
+    from pharmaguard.config import ZONE_STYLES
+    return [{"type": t, **s} for t, s in ZONE_STYLES.items()]

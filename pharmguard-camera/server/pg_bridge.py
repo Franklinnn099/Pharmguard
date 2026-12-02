@@ -30,7 +30,7 @@ logger = logging.getLogger("pharmguard-camera.bridge")
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-from pharmaguard.config import ZONE_TYPES  # noqa: E402 - pydantic/yaml only, no model load
+from pharmaguard.config import ZONE_TYPES, guess_zone_type  # noqa: E402 - pydantic/yaml only, no model load
 
 Detection = Dict[str, Any]   # {x1, y1, x2, y2, label, conf, alert, ...}; coordinates normalized to [0, 1]
 
@@ -96,7 +96,7 @@ def validate_zones(raw: Any) -> "tuple[List[Dict[str, Any]], str]":
         if area < MIN_AREA:
             return [], f"zone '{name}' is too small or its corners are in a line"
         entry: Dict[str, Any] = {"name": name, "polygon_normalized": poly}
-        ztype = z.get("zone_type", "shelf")    # files saved before zone types have none: they were all shelves
+        ztype = z.get("zone_type") or guess_zone_type(name)   # files saved before types: guessed from the name
         if ztype not in ZONE_TYPES:
             return [], f"zone '{name}' has unknown type '{ztype}' (use one of: {', '.join(ZONE_TYPES)})"
         entry["zone_type"] = ztype
@@ -126,6 +126,22 @@ def load_saved_zones(camera_id: str) -> Optional[List[Dict[str, Any]]]:
         logger.warning("Ignoring invalid zone file %s: %s", f, err)
         return None
     return zones
+
+
+def guessed_types(camera_id: str) -> List[str]:
+    """Names of zones in this camera's saved file that have no type (saved before types existed): their type was
+    guessed from the name and the editor asks the operator to confirm it. Saving writes the type."""
+    try:
+        raw = json.loads(_zones_file(camera_id).read_text(encoding="utf-8")).get("zones") or []
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [str(z.get("name", "")) for z in raw if isinstance(z, dict) and not z.get("zone_type")]
+
+
+def check_zones(zones: List[Dict[str, Any]], max_frac: float) -> Dict[str, Any]:
+    """Editor checks: contact zones drawn too large, and required zones missing (with what each gap breaks)."""
+    from pharmaguard.zone_tools import layout_warnings, oversized_contact_zones
+    return {"warnings": oversized_contact_zones(zones, max_frac), "layout_warnings": layout_warnings(zones)}
 
 
 # Same file the webcam dashboard is started with (python main.py --local --config configs/demo_shelf.yaml).
@@ -355,10 +371,9 @@ class PharmaGuardBridge:
             zones = [z.model_dump() for z in p.config.zones]
         else:
             zones = load_saved_zones(camera_id) or []
-        from pharmaguard.zone_tools import oversized_contact_zones
         limit = (p.config if p is not None else self._make_config(camera_id)).zone_tests.max_contact_zone_frac
         return {"camera_id": camera_id, "zones": zones, "source": "camera" if zones else "none",
-                "max_contact_zone_frac": limit, "warnings": oversized_contact_zones(zones, limit)}
+                "max_contact_zone_frac": limit, "guessed": guessed_types(camera_id), **check_zones(zones, limit)}
 
     def zones_missing(self, camera_id: str) -> bool:
         """True while this camera has no shelf zone: nothing it sees can raise a review or alarm."""

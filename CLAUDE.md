@@ -45,7 +45,7 @@ pharmguard/
 │   ├── pharmacy.py                 # Zone-typed rules: roles, counter transactions, customer/staff/area rules
 │   ├── ledger.py                   # Per-person visit history + points -> OK / REVIEW / ALARM verdict
 │   ├── person_score.py             # Feeds the ledger from behaviour/pharmacy events, exits, ReID re-link
-│   ├── zone_tools.py               # Zone area share, oversized-contact-zone warning, split a shelf into sections
+│   ├── zone_tools.py               # Zone area share, size + missing-zone warnings, split a shelf, type table
 │   ├── scene.py                    # Camera tampering, after hours, knife (off), person on the floor
 │   ├── alerts.py                   # AlertManager (throttling, severity grading, JSONL logging)
 │   ├── alarm.py                    # AlarmController: sound once per incident, ack/reset/test, audit
@@ -94,6 +94,7 @@ pharmguard/
     ├── test_pharmacy_*.py          # Zone types, roles, transactions, customer/staff/extra rules, config, normal day
     ├── test_ledger.py / test_person_score.py  # Visit history + score: purchase OK, walk-out ALARM, mixed REVIEW, ReID
     ├── test_zone_tests.py          # Contact vs presence zones, debounce, pass-through, editor split, debug overlay
+    ├── test_zone_types.py          # Zone type table, ignore zones, type-not-name, missing-zone warnings, old files
     └── conftest.py                 # Redirects alert log so tests never touch logs/
 ```
 
