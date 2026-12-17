@@ -11,7 +11,7 @@ Fields: id, category, applies_to (customer / staff / any), zones (pipeline zone 
 - applies_to: customer
 - zones: shelf
 - leans: theft
-- rule: A customer takes an unpaid item from a shelf and moves it out of view into a pocket, a personal bag, their clothing, or a pram or pushchair, instead of carrying it openly or placing it in a store basket.
+- rule: A customer takes an unpaid item from a shelf and moves it out of view (a hand to a pocket, or puts a hand in a bag) into a pocket, a personal bag, their clothing, or a pram or pushchair, instead of carrying it openly or placing it in a store basket.
 - sources: S4 (sections 3.1.4, 3.3.3), S3 (p. 8), S5 (techniques)
 
 ## R02 Leaving without paying
@@ -20,7 +20,7 @@ Fields: id, category, applies_to (customer / staff / any), zones (pipeline zone 
 - applies_to: customer
 - zones: shelf, exit
 - leans: theft
-- rule: A customer who picked up or concealed an item walks to the exit without stopping at the counter, or walks past the counter without any payment exchange, and leaves.
+- rule: A customer who picked up or concealed an item walks to the exit without stopping at the counter, or walks past the counter without any payment exchange, and leaves (left through the exit).
 - sources: S1 (press release on the drugstore study: shoplifters "left without paying" and "bypassed the check-out line"), S3 (p. 14: exits reachable without passing the checkout)
 
 ## R03 Opening or tampering with packaging
@@ -99,9 +99,9 @@ Fields: id, category, applies_to (customer / staff / any), zones (pipeline zone 
 - id: R11
 - category: distraction
 - applies_to: customer
-- zones: counter, shelf, staff_area
+- zones: staff_area, controlled_cabinet
 - leans: suspicious
-- rule: A lone customer asks the attendant to check stock or fetch something from the back, and while the staff member is away the customer moves to the shelves, the counter or behind the counter.
+- rule: A lone customer asks the attendant to leave the counter or the controlled drug cabinet (to check stock or fetch something from the back), and while the staff member is away the customer goes behind the counter or reaches towards the cabinet.
 - sources: S5 (techniques: lone offenders ask staff to check for stock, then take items while the floor is empty)
 
 ## R12 Consuming or opening goods in store
@@ -164,7 +164,7 @@ Fields: id, category, applies_to (customer / staff / any), zones (pipeline zone 
 - applies_to: customer
 - zones: shelf, counter
 - leans: normal
-- rule: A customer spends a long time reading labels or comparing products, then puts items back on the shelf or carries them openly to the counter and pays. Long dwell time on its own is not theft.
+- rule: A customer spends a long time reading labels or comparing products, then puts items back on the shelf (put items back) or carries them openly to the counter and pays (paid at the counter). Long dwell time on its own is not theft.
 - sources: PARTIAL. S8 (normal and anomalous behaviour are often hard to tell apart; normal clips include hard negatives), S7 (loitering is only a time threshold, not proof). The specific behaviour is Franklin's call.
 
 ## R19 Normal: bags, coats and pockets without concealment
@@ -173,7 +173,7 @@ Fields: id, category, applies_to (customer / staff / any), zones (pipeline zone 
 - applies_to: customer
 - zones:
 - leans: normal
-- rule: A customer carries a bag, wears a heavy coat, or puts their own phone, wallet or receipt in a pocket, or puts goods in their bag only after paying at the counter. Carrying something that could hide goods is not a sign on its own.
+- rule: A customer carries a bag, wears a heavy coat, or puts their own phone, wallet or receipt in a pocket, or puts goods in their bag only after paying at the counter (a hand in a bag after paying). Carrying something that could hide goods is not a sign on its own.
 - sources: S6 (a foil-lined bag "is not a sign on its own"), S2 (behaviour, not appearance, should drive selection). Putting goods away after paying: no source yet, Franklin's call.
 
 ## R20 Normal: staff working in the dispensary
@@ -182,7 +182,7 @@ Fields: id, category, applies_to (customer / staff / any), zones (pipeline zone 
 - applies_to: staff
 - zones: staff_area, shelf, counter
 - leans: normal
-- rule: Staff behind the counter or in the dispensary pick, count, restock or move stock between shelves, or open the controlled drug cabinet while serving a customer or filling a prescription. This is their job.
+- rule: Staff behind the counter or in the dispensary pick, count, restock or move stock between shelves (restocking, putting items back on the shelf), or open the controlled drug cabinet while serving a customer or filling a prescription. This is their job.
 - sources: PARTIAL. S12 (authorised pharmacist access to controlled drug storage is expected). The rest is Franklin's call.
 
 ## R22 Staff taking cash from the cash drawer

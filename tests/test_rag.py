@@ -65,3 +65,13 @@ def test_real_embedder_finds_the_right_rule(tmp_path):
         pytest.skip("embedding model not downloadable here")
     assert walk == ["R02"] and cabinet == ["R15"]
     assert "R01" in pocket   # only top-5: R19 (normal, pockets) and R16 (staff) score as high; the model is small
+
+
+def test_role_filter_and_payment_query(tmp_path):
+    kb = KnowledgeBase(embed=fake_embed, index_path=tmp_path / "i.npz")
+    assert {h["applies_to"] for h in kb.retrieve("opens the controlled drug cabinet", k=21, role="customer")} == {"customer"}
+    assert len(kb.retrieve("x", k=30)) == 21                      # no role -> no filter
+    ev = lambda *ks: {"person": {"role": "customer"}, "events": [{"kind": k} for k in ks]}
+    assert rag.query_from_history(ev("shelf_contact", "transaction_completed")).endswith("Nothing was hidden before paying.")
+    assert "after paying" in rag.query_from_history(ev("transaction_completed", "hand_to_pocket"))
+    assert "hidden" not in rag.query_from_history(ev("shelf_contact", "hand_to_pocket", "transaction_completed"))

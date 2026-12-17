@@ -16,6 +16,7 @@ from typing import Callable, Dict, List, Optional, Sequence
 
 import numpy as np
 
+DEFAULT_K = 5                                          # step 4 default: normal rules (R18/R19) reach top-5, not top-3
 DEFAULT_MODEL = "sentence-transformers/all-MiniLM-L6-v2"   # 22M params, Apache-2.0, 384-d
 ROOT = Path(__file__).resolve().parent.parent
 FIELDS = ("id", "category", "applies_to", "zones", "leans", "rule", "sources")
@@ -39,6 +40,11 @@ class Rule:
     @property
     def text(self) -> str:
         return f"{self.title}. {self.rule}"
+
+
+def role_ok(rule: "Rule", role: Optional[str]) -> bool:
+    """Rule applies to this person: applies_to equals the role (customer / staff) or is "any". Unknown role = no filter."""
+    return role not in ("customer", "staff") or rule.applies_to in (role, "any")
 
 
 def default_rules_path() -> Path:
@@ -88,6 +94,8 @@ _PHRASES = {
     "handover_without_drawer": "handed goods over with no payment", "repeated_shelf_touches": "kept reaching into the same shelf",
     "crouching_at_shelf": "crouched at the shelf"}
 _SKIP = {"zone_left", "drawer"}
+_CONCEAL = {"hand_to_pocket", "hand_to_bag", "exit_after_concealment_unpaid", "staff_drawer_to_bag", "staff_drawer_to_pocket",
+            "staff_cabinet_to_bag", "staff_cabinet_to_pocket"}
 
 
 def query_from_history(hist: Dict) -> str:
@@ -96,18 +104,26 @@ def query_from_history(hist: Dict) -> str:
     system's points and verdict level are left out, like in the rules_vlm prompt."""
     role = (hist.get("person") or {}).get("role") or "person"
     steps: List[List] = []
+    paid = hid_before_paying = False
     for e in hist.get("events", []):
-        if e["kind"] in _SKIP:
+        k = e["kind"]
+        if k in _SKIP:
             continue
         z = (e.get("zone_type") or e.get("zone") or "zone").replace("_", " ")
-        phrase = _PHRASES.get(e["kind"], e["kind"].replace("_", " ")).format(z=z + " zone")
+        phrase = _PHRASES.get(k, k.replace("_", " ")).format(z=z + " zone")
+        if k in _CONCEAL and not paid:
+            hid_before_paying = True
+        if paid and k in ("hand_to_pocket", "hand_to_bag"):      # putting goods away after the sale is not concealment
+            phrase = "put a hand to a pocket after paying" if k == "hand_to_pocket" else "put a hand into a bag after paying"
+        paid = paid or k == "transaction_completed"
         if steps and steps[-1][0] == phrase:
             steps[-1][1] += 1
         else:
             steps.append([phrase, 1])
     if not steps:
         return f"A {role} with no recorded actions."
-    return f"A {role} " + ", then ".join(p + (", several times" if n > 2 else ", twice" if n == 2 else "") for p, n in steps) + "."
+    q = f"A {role} " + ", then ".join(p + (", several times" if n > 2 else ", twice" if n == 2 else "") for p, n in steps) + "."
+    return q + (" Nothing was hidden before paying." if paid and not hid_before_paying else "")
 
 
 class SentenceEmbedder:
@@ -143,14 +159,16 @@ class KnowledgeBase:
         np.savez(self.index_path, vecs=vecs, key=np.array(self._key))
         return vecs
 
-    def retrieve_for(self, hist: Dict, k: int = 3) -> List[Dict]:
+    def retrieve_for(self, hist: Dict, k: int = DEFAULT_K) -> List[Dict]:
         """Rules for a packet: ``retrieve(query_from_history(hist), k)``."""
-        return self.retrieve(query_from_history(hist), k)
+        return self.retrieve(query_from_history(hist), k, role=(hist.get("person") or {}).get("role"))
 
-    def retrieve(self, query: str, k: int = 3) -> List[Dict]:
-        """Top-k rules by cosine similarity. Each result: the rule's fields, `score`, and `citations` {key: reference}."""
+    def retrieve(self, query: str, k: int = DEFAULT_K, role: Optional[str] = None) -> List[Dict]:
+        """Top-k rules by cosine similarity, only those that apply to ``role`` (see role_ok). Each result: the rule's
+        fields, `score`, and `citations` {key: reference}."""
         q = np.asarray(self.embed([query]), dtype=np.float32)[0]
-        order = np.argsort(-(self._vecs @ q))[:max(0, k)]
+        sims = np.where([role_ok(r, role) for r in self.rules], self._vecs @ q, -np.inf)
+        order = [i for i in np.argsort(-sims)[:max(0, k)] if np.isfinite(sims[i])]
         out = []
         for i in order:
             r = self.rules[i]

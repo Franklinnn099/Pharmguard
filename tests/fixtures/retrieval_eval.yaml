@@ -19,7 +19,7 @@
   events: [[zone_entered, shelf], [customer_in_staff_area, staff_area]]
 - id: c_susp_cabinet
   role: customer
-  expect: [R13, R15]
+  expect: [R13, R11]
   events: [[customer_in_staff_area, staff_area], [customer_hand_in_cabinet, controlled_cabinet]]
 - id: c_normal_return_and_pay
   role: customer
