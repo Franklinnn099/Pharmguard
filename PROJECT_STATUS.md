@@ -171,3 +171,7 @@ python tools/track_video.py clip.mp4 --fps 5 --out annotated.mp4
 ```
 
 Colab (GPU evidence only): `colab/PharmaGuard_Colab.ipynb`, one option per session. See RUN_GUIDE appendix.
+
+## 7. GenAI stage (branch feat/genai-stage)
+
+- Step 1 (alert packets) done 2026-12-17: `pharmaguard/packets.py`, `tools/build_packets.py`, `tests/test_packets.py`; see TECHNICAL_DECISIONS §29. Steps 2-4 (VLM verdict, knowledge base, RAG prompt) not started.

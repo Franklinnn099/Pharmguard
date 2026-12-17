@@ -128,6 +128,7 @@ class PersonScoreEngine:
         self._relinked: Dict[int, int] = {}      # old id -> new id (the old id's later removal is not an exit)
         self._incidents = 0
         self.relinks = 0
+        self.verdicts: Dict[int, Verdict] = {}   # incident id -> verdict as raised (ledger forgets exited people)
 
     # ------------------------------------------------------------------ public
     def reset(self) -> None:
@@ -135,6 +136,7 @@ class PersonScoreEngine:
         self._tracks.clear()
         self._gone.clear()
         self._relinked.clear()
+        self.verdicts.clear()
 
     def level(self, tid: int) -> int:
         """0 / 1 (REVIEW) / 2 (ALARM) already raised in this visit, for the box colour."""
@@ -170,7 +172,7 @@ class PersonScoreEngine:
                 detail += f" [{e.trigger}]"
             if e.zone_name:
                 self._tracks.setdefault(tid, _Track()).last_zone = e.zone_name
-            self._verdict(self.ledger.add(tid, kind, now, detail, points=pts), out)
+            self._verdict(self.ledger.add(tid, kind, now, detail, points=pts, zone=e.zone_name or None), out)
             if e.severity == "INFO":
                 out.append(e)                        # timeline keeps the plain information events
 
@@ -221,18 +223,18 @@ class PersonScoreEngine:
                     if inside:
                         tr.in_zones.add(name)
                         tr.last_zone = name
-                        self._verdict(self.ledger.add(tid, "zone_entered", now, f"{name} [{trig}]"), out)
+                        self._verdict(self.ledger.add(tid, "zone_entered", now, f"{name} [{trig}]", zone=name), out)
                         if ztype == "exit":
                             self._exit(tid, now, f"reached {name}", name, out)
                             break
                     else:
                         tr.in_zones.discard(name)
-                        self._verdict(self.ledger.add(tid, "zone_left", now, f"{name} [{trig}]"), out)
+                        self._verdict(self.ledger.add(tid, "zone_left", now, f"{name} [{trig}]", zone=name), out)
 
     def _exit(self, tid: int, now: float, how: str, zone: str, out: List[BehaviorEvent], close: bool = True) -> None:
         if not self.ledger.is_open(tid):
             return
-        v = self.ledger.exit(tid, now, how, close=close)
+        v = self.ledger.exit(tid, now, how, close=close, zone=zone or None)
         if PersonLedger.needs_alert(v):
             self._verdict(v, out, zone)
         else:
@@ -253,6 +255,7 @@ class PersonScoreEngine:
         alarm = v.level == ALARM
         where = zone or tr.last_zone or "shop"
         when = "at exit" if v.final else "during the visit"
+        self.verdicts[tr.incident] = v      # the ledger deletes the history at exit; packets need it
         out.append(BehaviorEvent(
             E.SUSPICION_ALERT if alarm else E.SUSPICION_REVIEW, v.track_id, where, v.history[-1].t if v.history else 0.0,
             severity="ALERT" if alarm else "WARNING", score=v.score, reasons=v.reasons(), incident_id=tr.incident,

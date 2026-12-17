@@ -34,6 +34,7 @@ pharmguard/
 ├── tools/e2e_benchmark.py          # Browser-equivalent HTTP round-trip benchmark (run from laptop)
 ├── tools/e2e_scripted_phone.py     # Live phone-path e2e: real camera server + fake phones, scripted pose only
 ├── tools/track_video.py            # Run pipeline on recorded video (video time); tracking report + annotated MP4
+├── tools/build_packets.py          # GenAI packets from a labelled video (alert + normal segments)
 │
 ├── pharmaguard/                    # Core Python package
 │   ├── __init__.py                 # Package version declaration
@@ -51,6 +52,7 @@ pharmguard/
 │   ├── alarm.py                    # AlarmController: sound once per incident, ack/reset/test, audit
 │   ├── storage.py                  # SQLite EventStore (events, audit, review, retention, Drive mirror)
 │   ├── evidence.py                 # Ring buffer + background clip encoder (ffmpeg/avc1/VP8 fallbacks)
+│   ├── packets.py                  # GenAI alert packets: 4/8 raw frames + history.json per REVIEW/ALARM
 │   ├── events.py                   # EventManager (chronological ring buffer)
 │   ├── annotator.py                # SecurityAnnotator (shelf overlays, tracks, trails, HUD)
 │   ├── pipeline.py                 # Per-frame orchestration, downscale, stage timings

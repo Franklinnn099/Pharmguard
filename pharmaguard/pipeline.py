@@ -29,6 +29,7 @@ from pharmaguard.alerts import AlertManager, SecurityAlert
 from pharmaguard.alarm import AlarmController
 from pharmaguard.storage import EventStore
 from pharmaguard.evidence import EvidenceRecorder
+from pharmaguard.packets import PacketWriter
 from pharmaguard.events import EventManager, SystemEvent
 from pharmaguard.annotator import SecurityAnnotator
 from pharmaguard.telemetry import StreamTelemetry, TelemetrySnapshot
@@ -119,6 +120,7 @@ class PharmaGuardPipeline:
         self.event_manager = EventManager()
         self.alarm = AlarmController(self.config.alarm, on_action=self._on_alarm_action)
         self.store: Optional[EventStore] = None
+        self.packets: Optional[PacketWriter] = None
         self.evidence: Optional[EvidenceRecorder] = None
         rc = self.config.recording
         if rc.enabled:
@@ -126,7 +128,12 @@ class PharmaGuardPipeline:
             purged = self.store.purge_older_than(rc.retention_days)
             if purged:
                 logger.info("Retention: deleted %d event(s) older than %.0f days", purged, rc.retention_days)
-            self.evidence = EvidenceRecorder(rc, os.path.join(rc.data_dir, "clips"), on_clip_done=self._on_clip_done)
+            pc = self.config.packets
+            self.packets = (
+                PacketWriter(pc, os.path.join(rc.data_dir, "packets")) if pc.enabled else None)
+            self.evidence = EvidenceRecorder(rc, os.path.join(rc.data_dir, "clips"), on_clip_done=self._on_clip_done,
+                                             on_frames=self.packets.on_frames if self.packets else None,
+                                             raw_quality=pc.jpeg_quality)
         self.annotator = SecurityAnnotator(self.config.display)
 
         # Performance & Timing Metrics
@@ -320,7 +327,8 @@ class PharmaGuardPipeline:
         # Convert back to RGB for browser/Gradio presentation
         annotated_rgb = cv2.cvtColor(annotated_bgr, cv2.COLOR_BGR2RGB)
         if self.evidence is not None:
-            self.evidence.add_frame(annotated_rgb, ts)   # reference only; encoding happens off-thread
+            raw = frame_rgb if self.packets is not None and self.config.packets.frame_source == "raw" else None
+            self.evidence.add_frame(annotated_rgb, ts, raw)   # reference only; encoding happens off-thread
 
         self.latency_ms = self.telemetry.mark_return(start_time)
         tele = self.telemetry.snapshot()
@@ -438,6 +446,10 @@ class PharmaGuardPipeline:
             if a.severity not in self.config.recording.record_severities:
                 continue
             if self.store.record_alert(a) and self.evidence is not None:
+                if self.packets is not None:
+                    verdict = (self.person_score.verdicts.get(a.incident_id) if self.person_score is not None
+                               and a.event_type in ("SUSPICION_REVIEW", "SUSPICION_ALERT") else None)
+                    self.packets.snapshot(a, self.pharmacy.role(a.tracker_id), verdict, ts)
                 self.store.set_clip(a.alert_id, "recording")
                 self.evidence.trigger(a.alert_id, ts)
         self._mirror_async()

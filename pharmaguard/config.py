@@ -566,6 +566,18 @@ class AlarmConfig(BaseModel):
     volume: float = Field(default=0.25, ge=0.0, le=1.0, description="Browser siren gain.")
 
 
+class PacketConfig(BaseModel):
+    """Alert packets for the GenAI reasoning stage (pharmaguard/packets.py): for every recorded REVIEW / ALARM a folder
+    ``<data_dir>/packets/<alert_id>/`` with 4 and 8 evenly spaced frames plus history.json. Needs ``recording.enabled``.
+    Packets contain faces: ``data/`` is git-ignored."""
+    enabled: bool = True
+    frame_source: Literal["raw", "annotated"] = Field(default="raw",
+        description="raw = camera frames without overlays (buffered as JPEG, ~50 KB each); annotated = what the clip shows.")
+    frame_counts: List[int] = Field(default_factory=lambda: [4, 8], description="One frames_<n>/ folder per entry.")
+    width: int = Field(default=640, ge=64, description="Frames are resized to this width.")
+    jpeg_quality: int = Field(default=90, ge=30, le=100)
+
+
 class RecordingConfig(BaseModel):
     """Persistent event store (SQLite) and evidence clips.
 
@@ -725,6 +737,7 @@ class PharmaGuardConfig(BaseModel):
     stream: StreamConfig = Field(default_factory=StreamConfig)
     alarm: AlarmConfig = Field(default_factory=AlarmConfig)
     recording: RecordingConfig = Field(default_factory=RecordingConfig)
+    packets: PacketConfig = Field(default_factory=PacketConfig)
 
     @model_validator(mode="after")
     def _knife_class(self) -> "PharmaGuardConfig":

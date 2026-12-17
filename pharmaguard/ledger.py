@@ -29,6 +29,7 @@ class PersonEvent:
     kind: str
     detail: str = ""
     points: float = 0.0      # points actually counted (after the browsing cap)
+    zone: Optional[str] = None   # zone the event happened in, when known (GenAI packets)
 
 
 @dataclass
@@ -83,7 +84,7 @@ class PersonLedger:
         return p.raised if p else OK
 
     def add(self, track_id: int, kind: str, t: float, detail: str = "",
-            points: Optional[float] = None) -> Optional[Verdict]:
+            points: Optional[float] = None, zone: Optional[str] = None) -> Optional[Verdict]:
         """Record an event. Returns a Verdict the first time the visit reaches REVIEW or ALARM, else None.
         ``points`` overrides the configured points for this event."""
         p = self._people.setdefault(track_id, _Person())
@@ -92,14 +93,15 @@ class PersonLedger:
             pts = max(0.0, min(pts, self.config.browsing_cap - p.browsing))
             p.browsing += pts
         p.score += pts
-        p.events.append(PersonEvent(t, kind, detail, pts))
+        p.events.append(PersonEvent(t, kind, detail, pts, zone or None))
         level = self._level(p.score)
         if _RANK[level] > _RANK[p.raised]:
             p.raised = level
             return Verdict(track_id, level, p.score, list(p.events), final=False)
         return None
 
-    def exit(self, track_id: int, t: float, detail: str = "", close: bool = True) -> Verdict:
+    def exit(self, track_id: int, t: float, detail: str = "", close: bool = True,
+             zone: Optional[str] = None) -> Verdict:
         """The person left: record the exit and return the final verdict for the visit, then forget them.
         ``close=False`` keeps the visit open (left the view: they may come back under a new ID) and marks the verdict
         level as raised, so it is not raised twice.
@@ -114,7 +116,7 @@ class PersonLedger:
             source = max((e.t for e in p.events if e.kind == "shelf_contact" and e.t <= c.t), default=float("-inf"))
             unpaid |= not any(s >= source for s in sales)
         raised_before = p.raised             # what staff already saw during the visit
-        self.add(track_id, "exit", t, detail)
+        self.add(track_id, "exit", t, detail, zone=zone)
         if unpaid:
             self.add(track_id, "exit_after_concealment_unpaid", t)
         v = Verdict(track_id, self._level(p.score), p.score, list(p.events), final=True)

@@ -33,6 +33,8 @@ from pharmaguard.config import RecordingConfig
 logger = logging.getLogger(__name__)
 
 ClipDone = Callable[[str, str, Optional[str], Optional[str]], None]   # (event_uid, status, path, codec)
+Frame = Tuple[float, np.ndarray, Optional[bytes]]                     # (ts, annotated RGB, raw frame as JPEG bytes)
+FramesDone = Callable[[str, float, List[Frame]], None]                # (event_uid, trigger ts, window frames)
 
 
 def _safe_name(s: str) -> str:
@@ -90,20 +92,23 @@ class _ClipJob:
     event_uid: str
     trigger_ts: float
     end_ts: float
-    frames: List[Tuple[float, np.ndarray]] = field(default_factory=list)
+    frames: List[Frame] = field(default_factory=list)
 
 
 class EvidenceRecorder:
     """Ring buffer + clip jobs + one background encoder thread."""
 
     def __init__(self, config: RecordingConfig, clips_dir: str, on_clip_done: Optional[ClipDone] = None,
-                 writer: Optional[ClipWriter] = None):
+                 writer: Optional[ClipWriter] = None, on_frames: Optional[FramesDone] = None,
+                 raw_quality: int = 90):
         self.config = config
         self.clips_dir = clips_dir
         os.makedirs(clips_dir, exist_ok=True)
         self.on_clip_done = on_clip_done
+        self.on_frames = on_frames      # called on the worker thread with the window's frames (GenAI packets)
+        self.raw_quality = raw_quality
         self.writer = writer or ClipWriter()
-        self._buffer: Deque[Tuple[float, np.ndarray]] = deque()
+        self._buffer: Deque[Frame] = deque()
         self._last_kept_ts: Optional[float] = None
         self._jobs: List[_ClipJob] = []
         self._lock = threading.Lock()
@@ -112,16 +117,26 @@ class EvidenceRecorder:
         self._worker.start()
 
     # ------------------------------------------------------------------ real-time path (cheap)
-    def add_frame(self, frame_rgb: np.ndarray, ts: float) -> None:
+    def add_frame(self, frame_rgb: np.ndarray, ts: float, raw_rgb: Optional[np.ndarray] = None) -> None:
+        """``raw_rgb`` (the frame without overlays) is kept as JPEG bytes so packets can use it; memory stays small."""
         cfg = self.config
         with self._lock:
-            if self._last_kept_ts is None or ts - self._last_kept_ts >= 1.0 / cfg.max_clip_fps - 1e-6:
+            keep = self._last_kept_ts is None or ts - self._last_kept_ts >= 1.0 / cfg.max_clip_fps - 1e-6
+            if keep:
                 self._last_kept_ts = ts
-                self._buffer.append((ts, frame_rgb))
+        if keep:
+            raw = None
+            if raw_rgb is not None:
+                ok, buf = cv2.imencode(".jpg", cv2.cvtColor(raw_rgb, cv2.COLOR_RGB2BGR),
+                                       [cv2.IMWRITE_JPEG_QUALITY, self.raw_quality])
+                raw = buf.tobytes() if ok else None
+        with self._lock:
+            if keep:
+                self._buffer.append((ts, frame_rgb, raw))
                 for job in self._jobs:
                     # >= : the alert's own frame is annotated/buffered AFTER trigger() - include it.
                     if job.trigger_ts <= ts <= job.end_ts:
-                        job.frames.append((ts, frame_rgb))
+                        job.frames.append((ts, frame_rgb, raw))
             while self._buffer and ts - self._buffer[0][0] > cfg.pre_event_sec:
                 self._buffer.popleft()
             done = [j for j in self._jobs if ts >= j.end_ts]
@@ -131,7 +146,7 @@ class EvidenceRecorder:
 
     def trigger(self, event_uid: str, ts: float) -> None:
         with self._lock:
-            pre = [(t, f) for t, f in self._buffer if t >= ts - self.config.pre_event_sec]
+            pre = [fr for fr in self._buffer if fr[0] >= ts - self.config.pre_event_sec]
             self._jobs.append(_ClipJob(event_uid, ts, ts + self.config.post_event_sec, frames=pre))
 
     # ------------------------------------------------------------------ background work
@@ -143,7 +158,12 @@ class EvidenceRecorder:
         self._queue.put(lambda: self._encode(job))
 
     def _encode(self, job: _ClipJob) -> None:
-        frames = [f for _, f in job.frames]
+        frames = [f[1] for f in job.frames]
+        if self.on_frames is not None and frames:
+            try:
+                self.on_frames(job.event_uid, job.trigger_ts, list(job.frames))
+            except Exception:
+                logger.exception("Packet for %s failed", job.event_uid)
         if not frames:
             self._done(job.event_uid, "unavailable", None, None)
             return

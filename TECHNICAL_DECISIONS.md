@@ -1064,3 +1064,13 @@ the type explicit everywhere and adds what was missing.
   the "cashier without a staff side" warning, a dragged corner (4 % -> 8 %), save writes the types, monitor legend.
 - Tests: `tests/test_zone_types.py` (31: table, labels, guesses, type-not-name, ignore zone x3, layout warnings, old file
   round trip, endpoints, overlay colour + payload, pages). Full suite 450 passed.
+
+## 29. GenAI Reasoning Stage, Step 1: Alert Packets (2026-12-17, owner request, branch feat/genai-stage)
+
+Research pivot: rules + visit score stay the fast first filter; a vision-language model (later steps) reasons over each REVIEW/ALARM. Step 1 only *reads* what detection/behaviour/scoring produce; no thresholds or scoring changed.
+
+- **Packet** = `<data_dir>/packets/<alert_id>/` with `frames_4/`, `frames_8/` (evenly spaced from the clip window, 640 px wide JPEG) and `history.json` (person role, verdict level, total score, score breakdown by kind, events `{t_abs, t_rel, kind, zone, points, detail}`, alert reason, label). `t_abs` is pipeline time (video time for recorded video); `alert.epoch` is wall clock.
+- **Raw frames by default** (`packets.frame_source: raw`), `annotated` selectable for the raw-vs-annotated experiment. The evidence ring buffer keeps the raw frame as JPEG bytes (~50 KB each, ~+4 MB for a 10 s window at 15 fps; encode cost on the real-time path is a few ms per kept frame, only when packets are on and source is raw).
+- The ledger deletes a person's history at exit, before the alert is recorded, so `PersonScoreEngine.verdicts` (incident id -> `Verdict`) keeps the verdict as raised; the pipeline snapshots it plus the role in `_record_alerts`. `PersonEvent` gained an optional `zone` (observation only).
+- `tools/build_packets.py` builds packets from any video + label file (theft/normal/unknown), including segments with no alert (negative packets). Segment packets use the person who raised an alert in the segment, else the person with most events in it; frames are sampled at 4 fps.
+- `data/` (including `data/packets/`) is git-ignored: packets contain faces. No retention purge is applied to packets yet.
