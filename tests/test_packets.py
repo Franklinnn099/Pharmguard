@@ -86,3 +86,21 @@ def test_cli_rejects_bad_label(tmp_path):
     with pytest.raises(SystemExit):
         load_segments(str(p), None, 10)
     assert load_segments(None, "normal", 10)[0]["label"] == "normal"
+
+
+@pytest.mark.parametrize("purge", [True, False])
+def test_pipeline_start_purges_old_live_packets_only_when_enabled(tmp_path, purge):
+    import time
+    from test_live_streaming_integration import ScriptedPoseDetector
+    from pharmaguard.pipeline import PharmaGuardPipeline
+
+    old = tmp_path / "packets" / "PG-old"
+    old.mkdir(parents=True)
+    (old / "history.json").write_text("{}")
+    t = time.time() - 8 * 86400
+    os.utime(old / "history.json", (t, t))
+    cfg = PharmaGuardConfig()
+    cfg.recording.data_dir = str(tmp_path)
+    cfg.packets.purge_old = purge
+    PharmaGuardPipeline(cfg, detector=ScriptedPoseDetector([], cfg)).close()
+    assert old.exists() == (not purge)

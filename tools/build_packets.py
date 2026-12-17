@@ -75,6 +75,7 @@ def main() -> None:
     config.recording.camera_id = f"video:{stem}"
     if args.frame_source:
         config.packets.frame_source = args.frame_source
+    config.packets.purge_old = False     # experiment folders are never purged
     cfg = config.packets
     pipe = PharmaGuardPipeline(config)
 

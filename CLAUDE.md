@@ -64,6 +64,7 @@ pharmguard/
 │   ├── ui_phones.py                # Phone cameras tab: /view MJPEG tiles + /api/cameras status from pharmguard-camera
 │   └── app.py                      # CLI launcher with local & Colab presets
 │
+├── genai/                          # GenAI stage (offline): vlm.py verdicts over packets, prompts/<version>/, vlm.yaml
 ├── pharmguard-camera/              # Phone as camera (own venv; see its README.md)
 │   ├── pwa/                        # Phone web app: camera -> WebSocket -> draws returned boxes
 │   └── server/                     # FastAPI: /ws/camera, /pair + QR, /monitor, /view/{id}, /api/cameras

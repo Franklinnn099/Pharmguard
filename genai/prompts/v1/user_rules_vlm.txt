@@ -1,0 +1,9 @@
+Here are the {n} frames, in time order.
+
+The pharmacy's camera system also recorded this history for the person it is watching (times are seconds since their first recorded event; "points" are the rule system's own weighting and are only a hint):
+Role: {role}
+{timeline}
+
+Frame times on the same clock: {frame_times}
+
+Review the frames together with this history and reply with the JSON object. The history may be incomplete or wrong; trust the frames where they disagree.

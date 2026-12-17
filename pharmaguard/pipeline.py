@@ -29,7 +29,7 @@ from pharmaguard.alerts import AlertManager, SecurityAlert
 from pharmaguard.alarm import AlarmController
 from pharmaguard.storage import EventStore
 from pharmaguard.evidence import EvidenceRecorder
-from pharmaguard.packets import PacketWriter
+from pharmaguard.packets import PacketWriter, purge_packets
 from pharmaguard.events import EventManager, SystemEvent
 from pharmaguard.annotator import SecurityAnnotator
 from pharmaguard.telemetry import StreamTelemetry, TelemetrySnapshot
@@ -129,6 +129,8 @@ class PharmaGuardPipeline:
             if purged:
                 logger.info("Retention: deleted %d event(s) older than %.0f days", purged, rc.retention_days)
             pc = self.config.packets
+            if pc.enabled and pc.purge_old:
+                purge_packets(os.path.join(rc.data_dir, "packets"), rc.retention_days)
             self.packets = (
                 PacketWriter(pc, os.path.join(rc.data_dir, "packets")) if pc.enabled else None)
             self.evidence = EvidenceRecorder(rc, os.path.join(rc.data_dir, "clips"), on_clip_done=self._on_clip_done,

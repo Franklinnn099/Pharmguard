@@ -175,3 +175,6 @@ Colab (GPU evidence only): `colab/PharmaGuard_Colab.ipynb`, one option per sessi
 ## 7. GenAI stage (branch feat/genai-stage)
 
 - Step 1 (alert packets) done 2026-12-17: `pharmaguard/packets.py`, `tools/build_packets.py`, `tests/test_packets.py`; see TECHNICAL_DECISIONS §29. Steps 2-4 (VLM verdict, knowledge base, RAG prompt) not started.
+- Known flaky test: `tests/test_phone_cameras.py::test_dashboard_switch_turns_object_scan_on_and_off_live` failed once in a full run (IndexError at the `items_after_scan()` check, 2026-12-17) and passed alone and on re-run, with and without the packet changes. Timing of the background object-scan thread; not investigated.
+
+- Step 2 (VLM verdict module) code + fake-model tests done 2026-12-17: `genai/vlm.py`, `genai/prompts/v1/`, `colab/PharmaGuard_GenAI.ipynb`; see TECHNICAL_DECISIONS §30. NOT yet run on a real model/GPU.

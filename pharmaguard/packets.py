@@ -15,6 +15,8 @@ Nothing here touches detection, behaviour or scoring: it only reads what they pr
 import json
 import logging
 import os
+import shutil
+import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import cv2
@@ -57,6 +59,8 @@ def build_history(*, packet_id: str, source: str, label: str, frame_source: str,
 def write_packet(out_dir: str, frames: Sequence[Tuple[float, np.ndarray]], hist: Dict[str, Any],
                  cfg: PacketConfig) -> str:
     """Write ``frames`` (ts, RGB) as frames_<n>/ folders next to history.json. Returns ``out_dir``."""
+    hist["frame_count"] = len(frames)                       # frames the window offered (before picking 4 / 8)
+    hist["short_segment"] = len(frames) < max(cfg.frame_counts)   # fewer than 8: the 8-frame folder is not full
     for n in cfg.frame_counts:
         picked = select_even(frames, n)
         d = os.path.join(out_dir, f"frames_{n}")
@@ -74,6 +78,21 @@ def write_packet(out_dir: str, frames: Sequence[Tuple[float, np.ndarray]], hist:
     with open(os.path.join(out_dir, "history.json"), "w", encoding="utf-8") as f:
         json.dump(hist, f, indent=2)
     return out_dir
+
+
+def purge_packets(packets_dir: str, retention_days: float, now: Optional[float] = None) -> int:
+    """Delete packet folders whose history.json is older than ``retention_days``. Returns how many were removed."""
+    if not os.path.isdir(packets_dir):
+        return 0
+    cutoff = (time.time() if now is None else now) - retention_days * 86400
+    n = 0
+    for name in os.listdir(packets_dir):
+        d = os.path.join(packets_dir, name)
+        h = os.path.join(d, "history.json")
+        if os.path.isfile(h) and os.path.getmtime(h) < cutoff:
+            shutil.rmtree(d, ignore_errors=True)
+            n += 1
+    return n
 
 
 class PacketWriter:

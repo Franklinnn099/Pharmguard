@@ -576,6 +576,9 @@ class PacketConfig(BaseModel):
     frame_counts: List[int] = Field(default_factory=lambda: [4, 8], description="One frames_<n>/ folder per entry.")
     width: int = Field(default=640, ge=64, description="Frames are resized to this width.")
     jpeg_quality: int = Field(default=90, ge=30, le=100)
+    purge_old: bool = Field(default=True,
+        description="Delete packet folders older than recording.retention_days at startup (faces). "
+                    "tools/build_packets.py turns this off: experiment folders are never purged.")
 
 
 class RecordingConfig(BaseModel):

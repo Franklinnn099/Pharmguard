@@ -1074,3 +1074,15 @@ Research pivot: rules + visit score stay the fast first filter; a vision-languag
 - The ledger deletes a person's history at exit, before the alert is recorded, so `PersonScoreEngine.verdicts` (incident id -> `Verdict`) keeps the verdict as raised; the pipeline snapshots it plus the role in `_record_alerts`. `PersonEvent` gained an optional `zone` (observation only).
 - `tools/build_packets.py` builds packets from any video + label file (theft/normal/unknown), including segments with no alert (negative packets). Segment packets use the person who raised an alert in the segment, else the person with most events in it; frames are sampled at 4 fps.
 - `data/` (including `data/packets/`) is git-ignored: packets contain faces. No retention purge is applied to packets yet.
+
+## 30. GenAI Stage, Step 2: VLM Verdict Module (2026-12-17, owner request)
+
+`genai/vlm.py` reads a packet (§29) and returns one strict-JSON verdict. Offline only; the live pipeline never calls it.
+
+- **Model**: `genai/vlm.yaml` (`model_id`, default `Qwen/Qwen2.5-VL-3B-Instruct`; swap to `Qwen/Qwen3-VL-2B-Instruct` there or with `--model`). Loaded once through `AutoModelForImageTextToText`, fp16 (T4 has no bf16), greedy decoding (temperature 0), `max_pixels` caps image tokens per frame.
+- **Modes**: `vlm_only` = system D (frames only); `rules_vlm` = system B (frames + role + timeline `t_rel | kind | zone | points`, and frame times on the same clock); `rag` = system C, stub that raises until Steps 3-4. The rules system's own verdict level / total score is deliberately NOT put in the prompt.
+- **Output** `{verdict: theft|suspicious|normal, confidence 0-1, explanation, key_frames (1-based)}`, validated strictly. One retry (original prompt + `user_retry.txt`, since temperature 0 would repeat the same reply); then verdict `parse_error` with the raw text. A crash in the model or a bad packet gives verdict `error` and the batch continues.
+- **Prompts** live in `genai/prompts/<version>/*.txt`; a change means a new version folder. Each result row stores the prompt version and a hash of the exact text sent.
+- **Results** (`results.jsonl`, one row per packet): packet_id, mode, frames, model_id, prompt_version, label, verdict, confidence, explanation, key_frames, raw_text, attempts, latency_ms (both attempts), input/output tokens, error. The batch skips rows done for the same packet/mode/frames/model/prompt (`error` rows are retried, `parse_error` rows are results).
+- **Retention**: live packets under `<data_dir>/packets/` are purged after `recording.retention_days` like clips; `tools/build_packets.py` sets `packets.purge_old: false`, so experiment folders are never purged. `history.json` also carries `frame_count` and `short_segment` (fewer than 8 frames available).
+- Not yet run on a GPU: only tested with a fake backend. The first Colab run is the first real test of `QwenBackend` and fp16 behaviour.
