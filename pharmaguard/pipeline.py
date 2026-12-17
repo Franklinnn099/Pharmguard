@@ -132,7 +132,7 @@ class PharmaGuardPipeline:
             if pc.enabled and pc.purge_old:
                 purge_packets(os.path.join(rc.data_dir, "packets"), rc.retention_days)
             self.packets = (
-                PacketWriter(pc, os.path.join(rc.data_dir, "packets")) if pc.enabled else None)
+                PacketWriter(pc, os.path.join(rc.data_dir, "packets"), zone_types={z.name: z.zone_type for z in self.config.zones}) if pc.enabled else None)
             self.evidence = EvidenceRecorder(rc, os.path.join(rc.data_dir, "clips"), on_clip_done=self._on_clip_done,
                                              on_frames=self.packets.on_frames if self.packets else None,
                                              raw_quality=pc.jpeg_quality)

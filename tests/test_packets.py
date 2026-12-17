@@ -12,7 +12,7 @@ from pharmaguard.config import PacketConfig, PharmaGuardConfig
 from pharmaguard.ledger import PersonEvent
 from pharmaguard.packets import build_history, select_even, write_packet
 
-FIELDS = {"t_abs", "t_rel", "kind", "zone", "points", "detail"}
+FIELDS = {"t_abs", "t_rel", "kind", "zone", "zone_type", "points", "detail"}
 
 
 def test_select_even_spreads_and_never_repeats():
@@ -26,7 +26,8 @@ def test_write_packet_files_and_structured_history(tmp_path):
     hist = build_history(packet_id="P1", source="video:x.mp4", label="normal", frame_source="raw", role="customer",
                          tracker_id=3, verdict_level=None, total_score=1.5,
                          history=[PersonEvent(10.0, "zone_entered", "shelf_A", 0.0, "shelf_A"),
-                                  PersonEvent(12.5, "shelf_contact", "", 1.5)], alert=None)
+                                  PersonEvent(12.5, "shelf_contact", "", 1.5)], alert=None,
+                         zone_types={"shelf_A": "shelf"})
     d = write_packet(str(tmp_path / "P1"), frames, hist, PacketConfig())
     for n in (4, 8):
         files = sorted(os.listdir(os.path.join(d, f"frames_{n}")))
@@ -36,6 +37,7 @@ def test_write_packet_files_and_structured_history(tmp_path):
     assert h["label"] == "normal" and h["person"] == {"tracker_id": 3, "role": "customer"}
     assert h["total_score"] == 1.5 and h["verdict_level"] is None and h["alert"] is None
     assert set(h["events"][0]) == FIELDS and h["events"][0]["zone"] == "shelf_A" and h["events"][1]["zone"] is None
+    assert h["events"][0]["zone_type"] == "shelf" and h["events"][1]["zone_type"] is None
     assert h["events"][1]["t_rel"] == 2.5 and h["events"][1]["t_abs"] == 12.5
     assert h["score_breakdown"] == {"zone_entered": 0.0, "shelf_contact": 1.5}
     assert [f["t"] for f in h["frames"]["4"]] == [0.0, 3.0, 6.5, 9.5]

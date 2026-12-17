@@ -30,6 +30,8 @@ from typing import Any, Dict, List, Optional, Protocol, Tuple
 from PIL import Image
 from pydantic import BaseModel
 
+from genai import rag
+
 logger = logging.getLogger("genai.vlm")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -158,12 +160,14 @@ class VLM:
     def __init__(self, cfg: Optional[VLMConfig] = None, backend: Optional[Backend] = None):
         self.cfg = cfg or VLMConfig()
         self.prompts = load_prompts(self.cfg.prompt_version)
+        self.rules_sha256 = rag.rules_sha256()
         self.backend = backend or QwenBackend(self.cfg)       # loads the model once
 
     def judge(self, packet_dir: str, mode: str, n: int) -> Dict[str, Any]:
         """One result row. Never raises for bad packets, bad model output or model crashes."""
         row: Dict[str, Any] = {"packet_id": os.path.basename(os.path.normpath(packet_dir)), "mode": mode, "frames": n,
                                "model_id": self.cfg.model_id, "prompt_version": self.cfg.prompt_version,
+                               "rules_sha256": self.rules_sha256, "embed_model": rag.DEFAULT_MODEL,
                                "label": None, "verdict": "error", "confidence": None, "explanation": None,
                                "key_frames": None, "frames_used": 0, "raw_text": None, "attempts": 0, "latency_ms": 0.0,
                                "input_tokens": 0, "output_tokens": 0, "error": None, "time": time.strftime("%Y-%m-%d %H:%M:%S")}
@@ -211,7 +215,8 @@ def find_packets(root: str) -> List[str]:
 
 
 def _key(r: Dict[str, Any]) -> Tuple:
-    return (r.get("packet_id"), r.get("mode"), r.get("frames"), r.get("model_id"), r.get("prompt_version"))
+    return (r.get("packet_id"), r.get("mode"), r.get("frames"), r.get("model_id"), r.get("prompt_version"),
+            r.get("rules_sha256"), r.get("embed_model"))
 
 
 def done_keys(out_path: str) -> set:
@@ -234,7 +239,8 @@ def run_batch(vlm: VLM, packets_root: str, mode: str, n: int, out_path: str, lim
     with open(out_path, "a", encoding="utf-8") as out:
         for pdir in find_packets(packets_root):
             probe = {"packet_id": os.path.basename(os.path.normpath(pdir)), "mode": mode, "frames": n,
-                     "model_id": vlm.cfg.model_id, "prompt_version": vlm.cfg.prompt_version}
+                     "model_id": vlm.cfg.model_id, "prompt_version": vlm.cfg.prompt_version,
+                     "rules_sha256": vlm.rules_sha256, "embed_model": rag.DEFAULT_MODEL}
             if _key(probe) in done:
                 stats["skipped"] += 1
                 continue

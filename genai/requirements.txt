@@ -4,3 +4,6 @@ accelerate>=1.0
 pillow
 PyYAML>=6.0
 pydantic>=2.0
+
+# Knowledge base (step 3, genai/rag.py); model downloads from Hugging Face on first use
+sentence-transformers>=3.0

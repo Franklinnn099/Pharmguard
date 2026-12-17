@@ -95,3 +95,6 @@ pharmguard-camera/server/certs/
 *.gif
 *.stackdump
 graphify-out/
+
+# RAG vector index (rebuilt from rules.md)
+*.index.npz

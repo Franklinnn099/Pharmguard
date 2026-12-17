@@ -9,6 +9,7 @@ Decide one verdict:
 - "normal": ordinary shopping, queuing, paying, or staff doing their work.
 
 Rules:
+- Base the verdict on what the person does in the excerpt, such as taking, hiding, handing over or leaving without paying. Do not use age, race, gender or clothing style as evidence. No single cue proves theft; theft needs an item taken and then hidden, handed off or carried out unpaid.
 - Use ONLY what is visible in the frames and, where given, the listed history. Do not invent objects, people, or actions.
 - If the frames are too dark, blurry or far to tell, say so and prefer "suspicious" or "normal" with low confidence rather than "theft".
 - Reply with ONE JSON object and nothing else (no markdown, no text before or after):

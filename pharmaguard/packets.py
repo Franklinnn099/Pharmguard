@@ -37,23 +37,25 @@ def select_even(items: Sequence[Any], n: int) -> List[Any]:
     return [items[i] for i in dict.fromkeys(idx.tolist())]
 
 
-def events_json(history: Sequence[Any]) -> List[Dict[str, Any]]:
-    """``PersonEvent`` list -> structured events. t_abs = pipeline time (video time for recorded video)."""
+def events_json(history: Sequence[Any], zone_types: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
+    """``PersonEvent`` list -> structured events. t_abs = pipeline time (video time for recorded video).
+    ``zone`` is the zone's name; ``zone_type`` its type (shelf, counter, staff_area, ...) from ``zone_types``."""
     t0 = history[0].t if history else 0.0
+    zt = zone_types or {}
     return [{"t_abs": round(e.t, 3), "t_rel": round(e.t - t0, 3), "kind": e.kind, "zone": e.zone,
-             "points": e.points, "detail": e.detail} for e in history]
+             "zone_type": zt.get(e.zone) if e.zone else None, "points": e.points, "detail": e.detail} for e in history]
 
 
 def build_history(*, packet_id: str, source: str, label: str, frame_source: str, role: str, tracker_id: int,
                   verdict_level: Optional[str], total_score: float, history: Sequence[Any],
-                  alert: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+                  alert: Optional[Dict[str, Any]], zone_types: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     by_kind: Dict[str, float] = {}
     for e in history:
         by_kind[e.kind] = round(by_kind.get(e.kind, 0.0) + e.points, 3)
     return {"packet_id": packet_id, "source": source, "label": label, "frame_source": frame_source,
             "person": {"tracker_id": tracker_id, "role": role or None},
             "verdict_level": verdict_level, "total_score": round(float(total_score), 3),
-            "score_breakdown": by_kind, "events": events_json(history), "alert": alert, "frames": {}}
+            "score_breakdown": by_kind, "events": events_json(history, zone_types), "alert": alert, "frames": {}}
 
 
 def write_packet(out_dir: str, frames: Sequence[Tuple[float, np.ndarray]], hist: Dict[str, Any],
@@ -100,8 +102,9 @@ class PacketWriter:
     evidence window has closed (worker thread, off the real-time path)."""
 
     def __init__(self, cfg: PacketConfig, packets_dir: str, source: str = "live",
-                 label_for: Optional[Callable[[float], str]] = None):
+                 label_for: Optional[Callable[[float], str]] = None, zone_types: Optional[Dict[str, str]] = None):
         self.cfg, self.dir, self.source, self.label_for = cfg, packets_dir, source, label_for
+        self.zone_types = zone_types or {}
         self._pending: Dict[str, Dict[str, Any]] = {}
 
     def snapshot(self, alert: Any, role: str, verdict: Any, ts: float) -> None:
@@ -112,7 +115,7 @@ class PacketWriter:
             label=self.label_for(ts) if self.label_for else "", frame_source=self.cfg.frame_source, role=role,
             tracker_id=alert.tracker_id, verdict_level=level,
             total_score=verdict.score if verdict is not None else alert.score,
-            history=verdict.history if verdict is not None else [],
+            history=verdict.history if verdict is not None else [], zone_types=self.zone_types,
             alert={"alert_id": alert.alert_id, "epoch": alert.epoch_timestamp, "t": round(ts, 3),
                    "severity": alert.severity, "event_type": alert.event_type, "zone": alert.zone_name or None,
                    "title": alert.title, "reason": alert.message, "reasons": list(alert.reasons)})

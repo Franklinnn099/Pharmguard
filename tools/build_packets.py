@@ -133,7 +133,8 @@ def write_segment(pipe, cfg, s: Dict[str, Any], stem: str, out_dir: str, video: 
     h = build_history(packet_id=f"{stem}_{lo:g}-{hi:g}", source=f"video:{video}", label=s["label"],
                       frame_source=cfg.frame_source, role=role, tracker_id=tid or 0, verdict_level=level,
                       total_score=(v.score if v is not None and alerts else sum(e.points for e in hist)),
-                      history=hist, alert=alerts[0].to_dict() if alerts else None)
+                      history=hist, alert=alerts[0].to_dict() if alerts else None,
+                      zone_types={z.name: z.zone_type for z in pipe.config.zones})
     h["segment"] = {"start": lo, "end": hi}
     frames = [(t, cv2.cvtColor(cv2.imdecode(np.frombuffer(j, np.uint8), cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB))
               for t, j in s["jpgs"]]
