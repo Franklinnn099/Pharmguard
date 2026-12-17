@@ -1,0 +1,51 @@
+# HELD-OUT retrieval set (genai/eval_retrieval.py --fixture). Never tune rules, queries or code against it.
+# expect = rule ids set from the rules.md wording as committed in 533975d, before any rule or query change.
+# events = [kind, zone_type].
+- id: h_c_theft_abandoned_counter
+  role: customer
+  expect: [R01, R02]
+  events: [[zone_entered, shelf], [shelf_contact, shelf], [hand_to_pocket, null], [zone_entered, counter], [transaction_abandoned, counter], [exit, exit]]
+- id: h_c_theft_repeated_bag
+  role: customer
+  expect: [R01, R02]
+  events: [[shelf_contact, shelf], [shelf_contact, shelf], [shelf_contact, shelf], [hand_to_bag, null], [exit_after_concealment_unpaid, exit]]
+- id: h_c_theft_behind_counter_drawer
+  role: customer
+  expect: [R13, R14]
+  events: [[zone_entered, counter], [customer_in_staff_area, staff_area], [customer_hand_in_drawer, cash_drawer], [exit, exit]]
+- id: h_c_susp_loitering
+  role: customer
+  expect: [R08]
+  events: [[zone_entered, shelf], [loitering, shelf], [zone_left, shelf], [zone_entered, shelf], [loitering, shelf]]
+- id: h_c_susp_cabinet_then_pocket
+  role: customer
+  expect: [R13]
+  events: [[customer_in_staff_area, staff_area], [customer_hand_in_cabinet, controlled_cabinet], [hand_to_pocket, null]]
+- id: h_c_normal_pay_and_leave
+  role: customer
+  expect: [R18]
+  events: [[shelf_contact, shelf], [zone_entered, counter], [handover, counter], [transaction_completed, counter], [exit, exit]]
+- id: h_c_normal_browse_return_buy
+  role: customer
+  expect: [R18]
+  events: [[zone_entered, shelf], [loitering, shelf], [item_returned, shelf], [shelf_contact, shelf], [zone_entered, counter], [handover, counter], [transaction_completed, counter]]
+- id: h_c_normal_pocket_after_paying
+  role: customer
+  expect: [R19]
+  events: [[zone_entered, counter], [handover, counter], [transaction_completed, counter], [hand_to_pocket, null], [exit, exit]]
+- id: h_s_theft_pocket_after_shelf
+  role: staff
+  expect: [R16]
+  events: [[zone_entered, staff_area], [shelf_contact, shelf], [hand_to_pocket, null]]
+- id: h_s_theft_drawer_bag
+  role: staff
+  expect: [R22, R16]
+  events: [[zone_entered, cash_drawer], [staff_drawer_to_bag, cash_drawer]]
+- id: h_s_susp_drawer_no_customer
+  role: staff
+  expect: [R22]
+  events: [[zone_entered, cash_drawer], [drawer_without_customer, cash_drawer]]
+- id: h_s_normal_restock_cabinet
+  role: staff
+  expect: [R20]
+  events: [[zone_entered, staff_area], [zone_entered, controlled_cabinet], [shelf_contact, shelf], [item_returned, shelf]]
