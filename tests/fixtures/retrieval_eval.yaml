@@ -1,0 +1,51 @@
+# Scripted packet histories for the retrieval eval (genai/eval_retrieval.py).
+# expect = rule ids a reviewer would want retrieved (judged from rules.md wording, before any run).
+# events = [kind, zone_type]; kinds are the pipeline's real event kinds.
+- id: c_theft_pocket_exit
+  role: customer
+  expect: [R01, R02]
+  events: [[zone_entered, shelf], [shelf_contact, shelf], [shelf_contact, shelf], [hand_to_pocket, null], [exit, exit]]
+- id: c_theft_bag_unpaid
+  role: customer
+  expect: [R01, R02]
+  events: [[zone_entered, shelf], [shelf_contact, shelf], [hand_to_bag, null], [exit_after_concealment_unpaid, exit]]
+- id: c_susp_repeated_touches
+  role: customer
+  expect: [R08, R09]
+  events: [[zone_entered, shelf], [repeated_shelf_touches, shelf], [crouching_at_shelf, shelf], [loitering, shelf]]
+- id: c_susp_behind_counter
+  role: customer
+  expect: [R13]
+  events: [[zone_entered, shelf], [customer_in_staff_area, staff_area]]
+- id: c_susp_cabinet
+  role: customer
+  expect: [R13, R15]
+  events: [[customer_in_staff_area, staff_area], [customer_hand_in_cabinet, controlled_cabinet]]
+- id: c_normal_return_and_pay
+  role: customer
+  expect: [R18]
+  events: [[zone_entered, shelf], [shelf_contact, shelf], [item_returned, shelf], [shelf_contact, shelf], [zone_entered, counter], [handover, counter], [transaction_completed, counter]]
+- id: c_normal_bag_after_paying
+  role: customer
+  expect: [R19]
+  events: [[shelf_contact, shelf], [zone_entered, counter], [handover, counter], [transaction_completed, counter], [hand_to_bag, null]]
+- id: c_susp_drawer
+  role: customer
+  expect: [R14]
+  events: [[zone_entered, counter], [customer_hand_in_drawer, cash_drawer]]
+- id: s_theft_drawer_pocket
+  role: staff
+  expect: [R22, R16]
+  events: [[zone_entered, cash_drawer], [staff_drawer_to_pocket, cash_drawer]]
+- id: s_theft_cabinet_bag
+  role: staff
+  expect: [R15, R16]
+  events: [[zone_entered, controlled_cabinet], [staff_cabinet_to_bag, controlled_cabinet]]
+- id: s_normal_restocking
+  role: staff
+  expect: [R20]
+  events: [[zone_entered, staff_area], [shelf_contact, shelf], [item_returned, shelf], [shelf_contact, shelf], [item_returned, shelf]]
+- id: s_susp_handover_no_payment
+  role: staff
+  expect: [R17]
+  events: [[zone_entered, counter], [handover_without_drawer, counter]]
