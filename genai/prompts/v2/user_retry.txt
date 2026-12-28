@@ -1,0 +1,1 @@
+Your previous reply was not a valid JSON object in the required format. Reply again with ONLY the JSON object: {{"verdict": "theft" | "suspicious" | "normal", "theft_score": <0 to 1>, "confidence": <0 to 1>, "explanation": "<2 to 3 sentences>", "key_frames": [<frame numbers>]}}

@@ -1103,3 +1103,11 @@ Research pivot: rules + visit score stay the fast first filter; a vision-languag
 - **Held-out recall@3 / @5**: baseline 0.54 / 0.67; + role filter 0.58 / 0.67; + wording + query 0.58 / 0.88. R18/R19 on the 3 held-out normal customer cases: top-3 0/3, top-5 3/3.
 - **Decision**: `rag.DEFAULT_K = 5` for step 4; the VLM weighs each rule's `leans`. Top-3 is not enough for the normal rules. 12 cases means one hit is 4-8 points: indicative, not significant.
 - Result tables: `genai/eval/*.md`.
+
+## 32. GenAI Stage: First Evaluation, Frames-Only Packets, Prompt v2 (2026-12-28, owner request)
+
+- **Data**: no staged footage available, so UCF-Crime Shoplifting test videos with the official temporal annotations. These views have no PharmaGuard zones, so `tools/clip_to_packet.py` builds packets straight from a time window (frames only, empty event history, same layout via `packets.write_packet`). Only system D is a real test on them.
+- **Negatives**: same video, 20 s ending 5 s before the annotated act (after it if no room): same shop and camera, harder than unrelated normal videos.
+- **Prompt v2**: adds `theft_score` (AUC), removes v1's "prefer suspicious when unclear", requires a concealment cue for "suspicious", adds role and base-rate lines. v1 is unchanged. `theft_score` is read from `raw_text`; not a result column yet.
+- **Result**: near chance for both prompts (docs/GENAI_EVAL_2026-12-28.md). Kept v1 as the system D baseline and v2 as an ablation.
+- **Colab**: HF_HOME on the Drive mount produced a corrupt safetensors file; model cache stays on local disk.
