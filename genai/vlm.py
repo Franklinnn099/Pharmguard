@@ -4,7 +4,7 @@ VLM verdict module (offline, GPU): reads a packet folder (pharmaguard/packets.py
 Modes (the systems compared in the paper):
   vlm_only   system D  frames only
   rules_vlm  system B  frames + the packet's history.json as a short text timeline
-  rag        system C  not implemented yet (Step 4)
+  rag        system C  system B + the top-k rules retrieved from rules.md for that history (genai/rag.py)
 
 Reply format: {"verdict": theft|suspicious|normal, "confidence": 0-1, "explanation": "...", "key_frames": [1-based]}.
 An invalid reply gets ONE retry; if that fails too the row is saved with verdict "parse_error" and the raw text.
@@ -113,10 +113,16 @@ def frame_times(hist: Dict[str, Any], n: int) -> str:
     return ", ".join(f"{i}: t{f['t'] - t0:+.1f}s" for i, f in enumerate(fr, 1))
 
 
-def build_prompt(mode: str, prompts: Dict[str, str], hist: Dict[str, Any], n: int) -> Tuple[str, str]:
-    """(system, user) text for ``n`` frames. Frames carry no history in vlm_only."""
-    if mode == "rag":
-        raise NotImplementedError("rag mode (system C) is not implemented yet: Step 3 builds the knowledge base, Step 4 the prompt")
+def rules_text(rules: List[Dict[str, Any]]) -> str:
+    """Retrieved rules as prompt lines: id, title, what the rule usually leans to, rule text."""
+    if not rules:
+        return "(no rules matched)"
+    return "\n".join(f"- {r['id']} {r['title']} (usually leans: {r['leans'] or 'unknown'}): {r['rule']}" for r in rules)
+
+
+def build_prompt(mode: str, prompts: Dict[str, str], hist: Dict[str, Any], n: int,
+                 rules: Optional[List[Dict[str, Any]]] = None) -> Tuple[str, str]:
+    """(system, user) text for ``n`` frames. Frames carry no history in vlm_only; rag adds ``rules`` (retrieved)."""
     system = prompts["system"].format(n=n)
     if mode == "vlm_only":
         return system, prompts["user_vlm_only"].format(n=n)
@@ -124,6 +130,12 @@ def build_prompt(mode: str, prompts: Dict[str, str], hist: Dict[str, Any], n: in
         return system, prompts["user_rules_vlm"].format(
             n=n, role=(hist.get("person") or {}).get("role") or "unknown", timeline=timeline(hist),
             frame_times=frame_times(hist, n))
+    if mode == "rag":
+        if "user_rag" not in prompts:
+            raise ValueError("this prompt set has no user_rag.txt")
+        return system, prompts["user_rag"].format(
+            n=n, role=(hist.get("person") or {}).get("role") or "unknown", timeline=timeline(hist),
+            frame_times=frame_times(hist, n), rules=rules_text(rules or []))
     raise ValueError(f"unknown mode {mode!r}; choose from {MODES}")
 
 
@@ -157,11 +169,19 @@ def parse_reply(text: str, n: int) -> Dict[str, Any]:
 # --------------------------------------------------------------------------- one packet
 
 class VLM:
-    def __init__(self, cfg: Optional[VLMConfig] = None, backend: Optional[Backend] = None):
+    def __init__(self, cfg: Optional[VLMConfig] = None, backend: Optional[Backend] = None, kb: Optional[Any] = None,
+                 k: int = rag.DEFAULT_K):
         self.cfg = cfg or VLMConfig()
         self.prompts = load_prompts(self.cfg.prompt_version)
         self.rules_sha256 = rag.rules_sha256()
         self.backend = backend or QwenBackend(self.cfg)       # loads the model once
+        self._kb, self.k = kb, k                              # knowledge base: built on the first rag packet
+
+    @property
+    def kb(self):
+        if self._kb is None:
+            self._kb = rag.KnowledgeBase()
+        return self._kb
 
     def judge(self, packet_dir: str, mode: str, n: int) -> Dict[str, Any]:
         """One result row. Never raises for bad packets, bad model output or model crashes."""
@@ -177,7 +197,12 @@ class VLM:
             images = [Image.open(os.path.join(packet_dir, f["file"])).convert("RGB") for f in hist["frames"][str(n)]]
             if not images:
                 raise ValueError(f"packet has no frames_{n}")
-            system, user = build_prompt(mode, self.prompts, hist, len(images))
+            rules = None
+            if mode == "rag":
+                rules = self.kb.retrieve_for(hist, self.k)
+                row["rag_rules"] = [r["id"] for r in rules]
+                row["rag_query"] = rag.query_from_history(hist)
+            system, user = build_prompt(mode, self.prompts, hist, len(images), rules)
             row["prompt_sha256"] = hashlib.sha256((system + "\n" + user).encode()).hexdigest()[:12]
             row["frames_used"] = len(images)
             for attempt in range(2):
@@ -194,8 +219,6 @@ class VLM:
                     break
                 except ValueError as exc:
                     row["verdict"], row["error"] = "parse_error", str(exc)
-        except NotImplementedError:
-            raise
         except Exception as exc:                               # one bad packet must not stop the batch
             logger.exception("Packet %s failed", packet_dir)
             row["verdict"], row["error"] = "error", f"{type(exc).__name__}: {exc}"
@@ -233,7 +256,7 @@ def done_keys(out_path: str) -> set:
 
 
 def run_batch(vlm: VLM, packets_root: str, mode: str, n: int, out_path: str, limit: Optional[int] = None) -> Dict[str, int]:
-    build_prompt(mode, vlm.prompts, {"frames": {str(n): []}}, n)       # fail fast (e.g. rag) before any model work
+    build_prompt(mode, vlm.prompts, {"frames": {str(n): []}}, n, [])   # fail fast (e.g. a missing prompt) before model work
     done = done_keys(out_path)
     stats = {"done": 0, "skipped": 0, "error": 0, "parse_error": 0}
     with open(out_path, "a", encoding="utf-8") as out:
@@ -270,8 +293,6 @@ def main(argv: Optional[List[str]] = None) -> int:
         cfg.model_id = args.model
     if args.prompt_version:
         cfg.prompt_version = args.prompt_version
-    if args.mode == "rag":
-        sys.exit("rag mode (system C) is not implemented yet (Step 3 + 4).")
     stats = run_batch(VLM(cfg), args.packets, args.mode, args.frames, args.out, args.limit)
     print(f"{args.mode}/{args.frames} frames with {cfg.model_id}: {stats} -> {os.path.abspath(args.out)}")
     return 0

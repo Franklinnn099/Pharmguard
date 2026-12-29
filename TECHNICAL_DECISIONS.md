@@ -1111,3 +1111,10 @@ Research pivot: rules + visit score stay the fast first filter; a vision-languag
 - **Prompt v2**: adds `theft_score` (AUC), removes v1's "prefer suspicious when unclear", requires a concealment cue for "suspicious", adds role and base-rate lines. v1 is unchanged. `theft_score` is read from `raw_text`; not a result column yet.
 - **Result**: near chance for both prompts (docs/GENAI_EVAL_2026-12-28.md). Kept v1 as the system D baseline and v2 as an ablation.
 - **Colab**: HF_HOME on the Drive mount produced a corrupt safetensors file; model cache stays on local disk.
+
+## 33. GenAI Stage, Step 4: System C Prompt; B and C on Internet Footage (2026-12-29, owner request)
+
+- **System C**: `rag` mode = the rules_vlm prompt plus the top-5 retrieved rules as `- Rxx Title (usually leans: ...): rule`, framed as hints, never verdicts. Retrieval query = `query_from_history`; role filter as §31. Retrieved ids are logged per row so retrieval and verdicts can be analysed together.
+- **Footage without drawn zones**: `configs/ucf_fullframe.yaml` makes the whole picture one shelf zone, so the real pipeline (pose, tracker, ledger) can produce events on UCF-Crime clips. Every reach away from the body becomes a shelf contact, so shelf events are noisier than with a real outline; pocket/bag events still need visible hips/wrists. Results with it are a proxy for B and C, not the deployed setup, and are labelled so.
+- **Fair comparison**: D, B, C and a rules-only row are scored on the same packets (`packets_b`, frames from the pipeline), not on the earlier frames-only packets.
+

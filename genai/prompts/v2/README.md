@@ -6,5 +6,5 @@ Changes from v1, made after the first UCF-Crime evaluation (docs/GENAI_EVAL_2026
 - "suspicious" needs a specific concealment cue; browsing, looking around or an unclear view alone are "normal";
 - adds a loss-prevention reviewer role line and a base-rate line ("most excerpts show ordinary shopping").
 
-`user_rules_vlm.txt` is a copy of v1. Run with `--prompt-version v2`.
+`user_rules_vlm.txt` and `user_rag.txt` are copies of v1. Run with `--prompt-version v2`.
 Result on the 34-window set: no gain over v1 (AUC 0.51 at 8 frames, more invalid replies). Kept as an ablation.

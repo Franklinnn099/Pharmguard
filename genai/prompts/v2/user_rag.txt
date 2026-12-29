@@ -1,0 +1,12 @@
+Here are the {n} frames, in time order.
+
+The pharmacy's camera system also recorded this history for the person it is watching (times are seconds since their first recorded event; "points" are the rule system's own weighting and are only a hint):
+Role: {role}
+{timeline}
+
+Frame times on the same clock: {frame_times}
+
+These rules from the pharmacy's rule book were matched to this history. Each says which verdict it usually leans to. They are hints, not verdicts, and no single rule decides on its own:
+{rules}
+
+Review the frames together with the history and the rules, and reply with the JSON object. The history may be incomplete or wrong, and a rule may not fit this case; trust the frames where they disagree.

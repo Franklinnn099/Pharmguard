@@ -1,0 +1,14 @@
+# Experiment config for internet CCTV (UCF-Crime) where no shelf was drawn: the whole picture is one shelf zone.
+# Used by colab/eval/system_bc_cell.py with tools/build_packets.py to give systems B and C rule events.
+# A PROXY: every reach away from the body counts as a shelf contact, so shelf-based events are noisier than with a
+# real shelf outline. Pocket / bag events still need visible hips and wrists. Not for the live demo.
+zones:
+  - name: Whole_frame_shelf
+    zone_type: shelf
+    polygon_normalized:
+      - [0.01, 0.01]
+      - [0.99, 0.01]
+      - [0.99, 0.99]
+      - [0.01, 0.99]
+objects:
+  enabled: true

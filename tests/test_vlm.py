@@ -83,12 +83,32 @@ def test_model_crash_and_bad_packet_become_error_rows(tmp_path):
     assert r["verdict"] == "error" and r["packet_id"] == "missing"
 
 
-def test_rag_is_a_stub(tmp_path):
+class FakeKB:
+    def __init__(self):
+        self.calls = []
+
+    def retrieve_for(self, hist, k):
+        self.calls.append(k)
+        return [{"id": "R01", "title": "Concealment of an unpaid item", "leans": "theft", "rule": "Item into a pocket."},
+                {"id": "R18", "title": "Ordinary browsing", "leans": "normal", "rule": "Picks up and puts back."}][:k]
+
+
+def test_rag_prompt_carries_retrieved_rules(tmp_path):
+    p = make_packet(tmp_path)
+    fb, kb = FakeBackend([GOOD]), FakeKB()
+    r = VLM(VLMConfig(), fb, kb=kb, k=2).judge(p, "rag", 4)
+    assert r["verdict"] != "error" and r["rag_rules"] == ["R01", "R18"] and kb.calls == [2]
+    user = fb.calls[0][2]
+    assert "R01 Concealment of an unpaid item (usually leans: theft)" in user and "R18" in user
+    assert "hints, not verdicts" in user and "{rules}" not in user
+
+
+def test_rag_runs_in_batch_and_cli_accepts_it(tmp_path):
     make_packet(tmp_path)
-    with pytest.raises(NotImplementedError):
-        run_batch(VLM(VLMConfig(), FakeBackend([GOOD])), str(tmp_path), "rag", 4, str(tmp_path / "r.jsonl"))
-    with pytest.raises(SystemExit):
-        vlm.main(["--packets", str(tmp_path), "--mode", "rag", "--out", str(tmp_path / "r.jsonl")])
+    out = str(tmp_path / "r.jsonl")
+    assert run_batch(VLM(VLMConfig(), FakeBackend([GOOD]), kb=FakeKB()), str(tmp_path), "rag", 4, out)["done"] == 1
+    assert json.loads(open(out).readline())["mode"] == "rag"
+    assert vlm.rules_text([]) == "(no rules matched)"
 
 
 def test_batch_resumes_and_skips_done_but_retries_crashes(tmp_path):
