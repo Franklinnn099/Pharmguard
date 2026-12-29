@@ -9,7 +9,8 @@ import json, os, shutil, subprocess, sys
 os.environ["HF_HOME"] = "/content/hf_cache"
 CLIPS_DIR, PB, WORK = f"{DRIVE}/clips", f"{DRIVE}/packets_b", "/content/bp"
 assert os.path.isfile(f"{REPO}/configs/ucf_fullframe.yaml"), "set BRANCH = 'feat/genai-eval' in G-2 and rerun G-2"
-subprocess.run([sys.executable, "-m", "pip", "install", "-q", "ultralytics==8.4.215", "scipy"], check=True)
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "ultralytics==8.4.215", "scipy"]
+               + (["-c", "/content/keep_torch.txt"] if os.path.isfile("/content/keep_torch.txt") else []), check=True)   # keep Colab torch
 os.makedirs(PB, exist_ok=True); os.makedirs(f"{WORK}/trim", exist_ok=True)
 
 by_video = {}
